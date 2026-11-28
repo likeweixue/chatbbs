@@ -1316,3 +1316,34 @@
     btn.setAttribute('aria-expanded', hidden ? 'true' : 'false');
   });
 })();
+
+/* 顶栏二级菜单：从顶栏底部整条滑下 */
+(function () {
+  function closeAll(except) {
+    document.querySelectorAll('.cb-nav-sub.open').forEach(function (panel) {
+      if (panel !== except) panel.classList.remove('open');
+    });
+    document.querySelectorAll('.cb-nav-item.open').forEach(function (item) {
+      item.classList.remove('open');
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var toggle = e.target.closest('[data-nav-sub-toggle]');
+    if (toggle) {
+      e.preventDefault();
+      var id = toggle.getAttribute('data-nav-sub-toggle');
+      var panel = id ? document.getElementById(id) : null;
+      if (!panel) return;
+      var willOpen = !panel.classList.contains('open');
+      closeAll(panel);
+      panel.classList.toggle('open', willOpen);
+      var item = toggle.closest('.cb-nav-item');
+      if (item) item.classList.toggle('open', willOpen);
+      return;
+    }
+    if (!e.target.closest('.cb-nav-sub')) closeAll(null);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeAll(null);
+  });
+})();

@@ -457,43 +457,81 @@ class SettingController extends BaseAdmin
     /* ================== 菜单管理 ================== */
     public function menus(): string
     {
-        $rows = Database::fetchAll('SELECT * FROM ' . Database::table('menus') . ' ORDER BY sort_order ASC, id ASC');
+        $all = Database::fetchAll('SELECT * FROM ' . Database::table('menus') . ' ORDER BY sort_order ASC, id ASC');
         $homeMenuId = (int)Settings::get('home_menu_id', 0);
+
+        // 按父子关系展开成带层级的列表（仅两级）
+        $byParent = [];
+        foreach ($all as $r) {
+            $byParent[(int)$r['parent_id']][] = $r;
+        }
+        $flat = [];
+        $walk = static function (int $pid, int $depth) use (&$walk, &$byParent, &$flat): void {
+            foreach ($byParent[$pid] ?? [] as $r) {
+                $r['_depth'] = $depth;
+                $flat[] = $r;
+                if ($depth < 1) {
+                    $walk((int)$r['id'], $depth + 1);
+                }
+            }
+        };
+        $walk(0, 0);
+
         $html = '<form id="menu-home-form" method="post" action="' . h(admin_url('menus/home')) . '" style="margin:0">' . csrf_field() . '</form>'
-            . '<div class="adm-toolbar"><span class="adm-form-tip" style="margin:0">在下方「首页」列选中一个菜单，点击「保存首页」后，前台首页将跳转到该菜单链接。</span><div class="spacer"></div>'
+            . '<div class="adm-toolbar"><span class="adm-form-tip" style="margin:0">点「＋」可给该菜单添加子菜单；也可以直接拖动菜单到另一个菜单上，把它变成子菜单。</span><div class="spacer"></div>'
             . '<button class="adm-btn primary" type="submit" form="menu-home-form">保存首页</button></div>';
+        $html .= '<div id="menu-root-drop" class="adm-menu-root-drop">拖到这里 → 设为顶级菜单</div>';
         $html .= AdminUI::table([
             'primary' => 'id',
-            'rows' => $rows,
+            'rows' => $flat,
+            'row_attrs' => fn($r) => ' class="adm-menu-row' . ((int)($r['_depth'] ?? 0) > 0 ? ' is-child' : '') . '" draggable="true" data-menu-id="' . (int)$r['id'] . '" data-menu-parent="' . (int)$r['parent_id'] . '"',
             'columns' => [
                 ['key' => 'id', 'label' => 'ID', 'width' => '60px'],
-                ['key' => 'title', 'label' => '菜单名称'],
-                ['key' => 'url', 'label' => '链接地址', 'width' => '240px'],
-                ['key' => 'icon', 'label' => '图标', 'width' => '80px'],
-                ['key' => 'target', 'label' => '打开方式', 'width' => '90px'],
+                ['key' => 'title', 'label' => '菜单名称', 'render' => function ($r) {
+                    $depth = (int)($r['_depth'] ?? 0);
+                    return ($depth > 0 ? '<span class="adm-menu-indent">└ </span>' : '') . h((string)$r['title']);
+                }],
+                ['key' => 'url', 'label' => '链接地址', 'width' => '220px'],
+                ['key' => 'target', 'label' => '打开方式', 'width' => '80px'],
                 ['key' => 'visible', 'label' => '显示', 'width' => '70px', 'render' => fn($r) => (int)$r['visible'] === 1
                     ? '<span class="adm-tag green">是</span>' : '<span class="adm-tag gray">否</span>'],
-                ['key' => 'home', 'label' => '首页', 'width' => '70px', 'render' => fn($r) => '<input type="radio" name="home_menu_id" value="' . (int)$r['id'] . '" form="menu-home-form"' . ($homeMenuId === (int)$r['id'] ? ' checked' : '') . '>'],
-                ['key' => 'sort_order', 'label' => '排序', 'width' => '70px'],
+                ['key' => 'home', 'label' => '首页', 'width' => '60px', 'render' => fn($r) => '<input type="radio" name="home_menu_id" value="' . (int)$r['id'] . '" form="menu-home-form"' . ($homeMenuId === (int)$r['id'] ? ' checked' : '') . '>'],
+                ['key' => 'add', 'label' => '子菜单', 'width' => '56px', 'render' => fn($r) => (int)($r['_depth'] ?? 0) === 0
+                    ? '<a class="adm-link" href="' . h(admin_url('menus?parent=' . (int)$r['id'])) . '" title="添加子菜单">＋</a>' : ''],
+                ['key' => 'sort_order', 'label' => '排序', 'width' => '60px'],
             ],
             'actions' => [
                 ['label' => '编辑', 'url' => admin_url('menus?edit={id}')],
                 ['label' => '删除', 'url' => admin_url('menus/delete/{id}'), 'type' => 'post', 'class' => 'danger', 'confirm' => '确定删除该菜单？'],
             ],
         ]);
+
         $edit = null;
         $editId = Request::int('edit');
         if ($editId > 0) {
             $edit = Database::fetch('SELECT * FROM ' . Database::table('menus') . ' WHERE id = ?', [$editId]) ?: null;
         }
+        $presetParent = Request::int('parent');
+        if ($edit) {
+            $presetParent = (int)$edit['parent_id'];
+        }
+        $parentOpts = [0 => '（顶级菜单）'];
+        foreach ($flat as $r) {
+            if ((int)($r['_depth'] ?? 0) !== 0) continue;
+            if ($edit && (int)$r['id'] === $editId) continue;
+            $parentOpts[(int)$r['id']] = (string)$r['title'];
+        }
+
         $html .= '<div class="adm-panel"><div class="adm-panel-head">' . ($edit ? '编辑菜单' : '新增菜单') . '</div><div class="adm-panel-body">'
             . AdminUI::form([
                 'action' => admin_url('menus/save'),
-                'data' => $edit ?? [],
+                'data' => array_merge($edit ?? [], ['parent_id' => $presetParent]),
                 'hidden' => ['id' => $edit['id'] ?? 0],
                 'submit' => '保存',
                 'fields' => [
                     ['name' => 'title', 'label' => '菜单名称'],
+                    ['name' => 'parent_id', 'label' => '上级菜单', 'type' => 'select', 'options' => $parentOpts,
+                        'tip' => '选择顶级菜单后，本菜单会变成它的二级菜单'],
                     ['name' => 'url', 'label' => '链接地址', 'tip' => '站内以 / 开头，外链需完整 http(s)://'],
                     ['name' => 'icon', 'label' => '图标', 'tip' => 'emoji 或图标 class'],
                     ['name' => 'target', 'label' => '打开方式', 'type' => 'select', 'options' => ['_self' => '当前窗口', '_blank' => '新窗口']],
@@ -501,12 +539,70 @@ class SettingController extends BaseAdmin
                     ['name' => 'sort_order', 'label' => '排序', 'type' => 'number'],
                 ],
             ]) . '</div></div>';
+
+        $html .= '<script>
+        (function () {
+          var dragId = 0;
+          var root = document.getElementById("menu-root-drop");
+          document.querySelectorAll(".adm-menu-row").forEach(function (tr) {
+            tr.addEventListener("dragstart", function (e) {
+              dragId = tr.getAttribute("data-menu-id");
+              e.dataTransfer.setData("text/plain", dragId);
+              tr.classList.add("is-dragging");
+            });
+            tr.addEventListener("dragend", function () { tr.classList.remove("is-dragging"); dragId = 0; });
+            tr.addEventListener("dragover", function (e) {
+              if (tr.getAttribute("data-menu-parent") !== "0") return;
+              e.preventDefault();
+              tr.classList.add("is-drop-target");
+            });
+            tr.addEventListener("dragleave", function () { tr.classList.remove("is-drop-target"); });
+            tr.addEventListener("drop", function (e) {
+              e.preventDefault();
+              tr.classList.remove("is-drop-target");
+              var id = dragId || e.dataTransfer.getData("text/plain");
+              var parent = tr.getAttribute("data-menu-id");
+              if (!id || !parent || id === parent) return;
+              move(id, parent);
+            });
+          });
+          if (root) {
+            root.addEventListener("dragover", function (e) { e.preventDefault(); root.classList.add("is-drop-target"); });
+            root.addEventListener("dragleave", function () { root.classList.remove("is-drop-target"); });
+            root.addEventListener("drop", function (e) {
+              e.preventDefault(); root.classList.remove("is-drop-target");
+              var id = dragId || e.dataTransfer.getData("text/plain");
+              if (id) move(id, "0");
+            });
+          }
+          function move(id, parent) {
+            fetch("' . admin_url('menus/move') . '", {
+              method: "POST",
+              headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Requested-With": "XMLHttpRequest" },
+              body: "_csrf=" + encodeURIComponent(window.CB_ADMIN_CSRF || "") + "&id=" + encodeURIComponent(id) + "&parent_id=" + encodeURIComponent(parent)
+            }).then(function (r) { return r.json(); }).then(function (res) {
+              if (res.ok) location.reload(); else alert(res.msg || "移动失败");
+            }).catch(function () { alert("网络异常"); });
+          }
+        })();
+        </script>';
+
         return $this->pageView('菜单管理', 'menus', $html);
     }
 
     public function menuSave(): void
     {
         $id = Request::int('id');
+        $parentId = Request::int('parent_id', 0);
+        if ($parentId === $id) {
+            $parentId = 0;
+        }
+        if ($parentId > 0) {
+            $parent = Database::fetch('SELECT id, parent_id FROM ' . Database::table('menus') . ' WHERE id = ?', [$parentId]);
+            if (!$parent || (int)$parent['parent_id'] !== 0) {
+                $parentId = 0;
+            }
+        }
         $data = [
             'title' => $this->pure('title', 80),
             'url' => $this->pure('url', 255),
@@ -514,6 +610,7 @@ class SettingController extends BaseAdmin
             'target' => Request::post('target', '_self') === '_blank' ? '_blank' : '_self',
             'visible' => Request::bool('visible') ? 1 : 0,
             'sort_order' => Request::int('sort_order'),
+            'parent_id' => $parentId,
         ];
         if ($data['title'] === '') {
             $this->back('菜单名称不能为空', 'error');
@@ -525,6 +622,25 @@ class SettingController extends BaseAdmin
         }
         $this->log('保存菜单', $data['title']);
         $this->back('菜单已保存');
+    }
+
+    /** 拖动菜单调整层级 */
+    public function menuMove(): void
+    {
+        $id = Request::int('id');
+        $parentId = Request::int('parent_id', 0);
+        if ($id <= 0 || $id === $parentId) {
+            $this->json(['ok' => false, 'msg' => '参数错误']);
+        }
+        if ($parentId > 0) {
+            $parent = Database::fetch('SELECT id, parent_id FROM ' . Database::table('menus') . ' WHERE id = ?', [$parentId]);
+            if (!$parent || (int)$parent['parent_id'] !== 0) {
+                $this->json(['ok' => false, 'msg' => '只能挂到顶级菜单下']);
+            }
+        }
+        Database::update('menus', ['parent_id' => $parentId], 'id = ?', ['i' => $id]);
+        $this->log('移动菜单', 'ID:' . $id . ' → 父级 ' . $parentId);
+        $this->json(['ok' => true]);
     }
 
     public function menuHome(): void
@@ -547,6 +663,7 @@ class SettingController extends BaseAdmin
 
     public function menuDelete(int $id): void
     {
+        Database::update('menus', ['parent_id' => 0], 'parent_id = ?', ['p' => $id]);
         Database::delete('menus', 'id = ?', ['i' => $id]);
         $this->log('删除菜单', 'ID:' . $id);
         $this->back('菜单已删除');

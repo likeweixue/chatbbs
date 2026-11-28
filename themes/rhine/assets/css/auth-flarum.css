@@ -327,7 +327,7 @@ html[data-theme="dark"] body.gateway-body.flarum-gate { background-color: var(--
   background: var(--wl-panel);
   border: 1px solid var(--wl-ink);
   border-radius: 0;
-  box-shadow: 4px 4px 0 var(--wl-ink);
+  box-shadow: none;
   animation: none;
 }
 .flarum-gate .Modal::before {
@@ -406,7 +406,7 @@ html[data-theme="dark"] body.gateway-body.flarum-gate { background-color: var(--
 .flarum-gate .Button--primary:hover {
   filter: none;
   transform: translate(-2px, -2px);
-  box-shadow: 3px 3px 0 var(--wl-ink);
+  box-shadow: none;
 }
 .flarum-gate .Button--primary:active { transform: none; box-shadow: none; }
 .flarum-gate .Button--text, .flarum-gate .Button--link {

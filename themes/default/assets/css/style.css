@@ -2754,3 +2754,55 @@ input[type="color"]#f-title-color-pick::-webkit-color-swatch { border: 0; border
 .cb-blog-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .cb-blog-tags .cb-tag em { font-style: normal; margin-left: 3px; opacity: .7; }
 .cb-blog-intro { line-height: 1.8; color: var(--color-text-sub); }
+
+/* 顶栏二级菜单 */
+.cb-nav-item { position: relative; display: inline-flex; align-items: center; }
+.cb-nav-item__main { display: inline-flex; align-items: center; gap: 3px; }
+.cb-nav-caret { font-size: 10px; opacity: .55; line-height: 1; }
+.cb-nav-sub {
+  display: none; position: absolute; top: calc(100% + 8px); left: 0; z-index: 150;
+  min-width: 170px; padding: 6px 0;
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.cb-nav-sub.open { display: block; }
+.cb-nav-sub a {
+  display: block; padding: 8px 14px; border-radius: 0;
+  color: var(--color-text-sub); font-size: 13px; white-space: nowrap;
+}
+.cb-nav-sub a:hover, .cb-nav-sub a.active { background: var(--color-surface-alt); color: var(--color-primary); }
+@media (min-width: 861px) { .cb-nav { overflow: visible; } }
+
+/* 二级菜单：顶栏下方整条展开面板 */
+.cb-nav-sub {
+  position: fixed; top: var(--header-height); left: 0; right: 0;
+  width: auto; min-width: 0; display: none; flex-wrap: wrap;
+  justify-content: center; gap: 6px 18px;
+  padding: 14px 16px;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, .08);
+  border-radius: 0; z-index: 99;
+}
+.cb-nav-sub.open { display: flex; }
+.cb-nav-sub a {
+  display: inline-flex; align-items: center;
+  padding: 8px 14px; border-radius: var(--radius-sm);
+  color: var(--color-text-sub); font-size: 13px; white-space: nowrap;
+}
+.cb-nav-sub a:hover, .cb-nav-sub a.active { background: var(--color-surface-alt); color: var(--color-primary); }
+
+/* 二级菜单：从顶栏底部整条滑下 */
+.cb-nav-item { position: static; }
+.cb-nav-sub {
+  position: absolute; top: 100%; left: 0; right: 0;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px;
+  padding-left: max(16px, calc((100vw - 1200px) / 2 + 16px));
+  padding-right: max(16px, calc((100vw - 1200px) / 2 + 16px));
+  visibility: hidden; opacity: 0; transform: translateY(-8px); pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease, visibility .18s;
+}
+.cb-nav-sub.open {
+  visibility: visible; opacity: 1; transform: translateY(0); pointer-events: auto;
+}

@@ -6,6 +6,7 @@
 $actions = $actions ?? [];
 ?>
 <?php $hasPageHead = $actions; ?>
+<script>window.CB_ADMIN_CSRF = <?= json_encode(csrf_token()) ?>;</script>
 <?php if ($hasPageHead): ?>
 <div class="adm-page-head">
     <h2><?= h((string)($title ?? '')) ?></h2>

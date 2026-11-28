@@ -930,3 +930,12 @@ html[data-adm-theme="dark"] .adm-page-head { background: #232a36; }
 
 /* 板块子板块排列：加宽下拉，避免长选项被截断 */
 #f-forum_columns { width: 300px; max-width: 100%; }
+
+/* 菜单管理：拖拽与子菜单缩进 */
+.adm-menu-row[draggable="true"] { cursor: grab; }
+.adm-menu-row.is-dragging { opacity: .45; }
+.adm-menu-row.is-drop-target { outline: 2px solid var(--adm-primary, #4d698e); outline-offset: -2px; }
+.adm-menu-root-drop { margin: 0 0 10px; padding: 10px; border: 1px dashed var(--adm-border, #d9dee5); color: var(--adm-text-muted, #8a94a0); text-align: center; font-size: 12px; }
+.adm-menu-root-drop.is-drop-target { border-color: var(--adm-primary, #4d698e); color: var(--adm-primary, #4d698e); background: var(--adm-primary-light, #eef3fa); }
+.adm-menu-indent { color: var(--adm-text-muted, #8a94a0); margin-right: 2px; }
+.adm-menu-row.is-child td { background: var(--adm-bg-sub, #f7f9fc); }

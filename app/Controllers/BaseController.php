@@ -210,25 +210,40 @@ abstract class BaseController
             return $menus;
         }
         try {
-            $menus = \App\Core\Database::fetchAll(
-                'SELECT * FROM ' . \App\Core\Database::table('menus') . ' WHERE visible = 1 AND parent_id = 0 ORDER BY sort_order, id'
+            $rows = \App\Core\Database::fetchAll(
+                'SELECT * FROM ' . \App\Core\Database::table('menus') . ' WHERE visible = 1 ORDER BY sort_order, id'
             );
         } catch (\Throwable $e) {
-            $menus = [];
+            $rows = [];
         }
-        // 「推荐」已合并为首页筛选标签，隐藏菜单表里遗留的旧推荐页入口
-        $menus = array_values(array_filter($menus, static function ($m): bool {
+        // 「推荐」已合并为首页筛选标签，隐藏菜单表里遗留的旧推荐页入口；
+        // 说说功能关闭时同样隐藏入口。
+        $rows = array_values(array_filter($rows, static function ($m): bool {
             $u = (string)($m['url'] ?? '');
             if (preg_match('#(^|/)recommend($|[/?])#i', $u) || str_contains($u, 'r=recommend')) {
                 return false;
             }
-            // 说说功能关闭时隐藏菜单入口
             if ((int)\App\Core\Settings::get('say_enable', 0) !== 1
                 && (preg_match('#(^|/)say($|[/?])#i', $u) || str_contains($u, 'r=say'))) {
                 return false;
             }
             return true;
         }));
+
+        $childrenOf = [];
+        foreach ($rows as $r) {
+            $r['children'] = [];
+            $childrenOf[(int)$r['parent_id']][] = $r;
+        }
+        $build = static function (int $pid) use (&$build, &$childrenOf): array {
+            $out = [];
+            foreach ($childrenOf[$pid] ?? [] as $r) {
+                $r['children'] = $build((int)$r['id']);
+                $out[] = $r;
+            }
+            return $out;
+        };
+        $menus = $build(0);
         return $menus;
     }
 

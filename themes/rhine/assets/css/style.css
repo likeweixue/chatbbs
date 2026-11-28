@@ -2999,7 +2999,7 @@ a:hover { color: var(--wl-accent); }
 }
 .cb-btn:hover {
   transform: translate(-2px, -2px);
-  box-shadow: 3px 3px 0 var(--wl-ink);
+  box-shadow: none;
   border-color: var(--wl-ink);
   background: var(--wl-panel-strong);
   color: var(--wl-ink);
@@ -3020,10 +3020,10 @@ a:hover { color: var(--wl-accent); }
   color: var(--wl-accent-ink) !important;
   filter: none;
   transform: translate(-2px, -2px);
-  box-shadow: 3px 3px 0 var(--wl-ink);
+  box-shadow: none;
 }
 .cb-btn.danger { color: var(--wl-danger); border-color: var(--wl-danger); background: var(--wl-panel); }
-.cb-btn.danger:hover { background: var(--wl-danger); color: #fff; box-shadow: 3px 3px 0 var(--wl-ink); }
+.cb-btn.danger:hover { background: var(--wl-danger); color: #fff; box-shadow: none; }
 .cb-btn.sm { height: 28px; padding: 0 11px; font-size: 11px; }
 .cb-btn.lg { height: 40px; padding: 0 22px; }
 .cb-btn:disabled { opacity: .45; transform: none; box-shadow: none; }
@@ -3118,7 +3118,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--wl-accent); }
   background: var(--wl-panel); border-radius: 0; border: 0;
 }
 .cb-forum-card { border: 1px solid var(--wl-line); }
-.cb-forum-card:hover { box-shadow: 3px 3px 0 var(--wl-ink); transform: translate(-2px, -2px); }
+.cb-forum-card:hover { box-shadow: none; transform: translate(-2px, -2px); }
 .cb-forum-card__icon {
   border-radius: 0; background: var(--wl-accent); color: var(--wl-accent-ink);
   border: 1px solid var(--wl-ink);
@@ -3213,7 +3213,7 @@ html[data-theme="dark"] .cb-code, html[data-theme="dark"] .cb-content-html pre {
 .cb-dropdown__menu {
   border: 1px solid var(--wl-ink); border-radius: 0;
   background: var(--wl-panel); color: var(--wl-ink);
-  box-shadow: 4px 4px 0 var(--wl-ink);
+  box-shadow: none;
 }
 .cb-dropdown__menu .head {
   border-bottom: 1px solid var(--wl-line);
@@ -3249,7 +3249,7 @@ html[data-theme="dark"] .cb-alert { background: var(--wl-panel); }
   background: var(--wl-panel); color: var(--wl-sub);
   font: 400 11px/1.4 var(--wl-mono); letter-spacing: .3px;
 }
-.cb-pagination .page:hover { border-color: var(--wl-ink); color: var(--wl-ink); transform: translate(-1px, -1px); box-shadow: 2px 2px 0 var(--wl-ink); }
+.cb-pagination .page:hover { border-color: var(--wl-ink); color: var(--wl-ink); transform: translate(-1px, -1px); box-shadow: none; }
 .cb-pagination .page.active { background: var(--wl-accent); border-color: var(--wl-ink); color: var(--wl-accent-ink); font-weight: 700; }
 .cb-pagination .page-info { font: 400 10px/1.4 var(--wl-mono); letter-spacing: .3px; color: var(--wl-muted); }
 
@@ -3278,7 +3278,7 @@ html[data-theme="dark"] .cb-alert { background: var(--wl-panel); }
 }
 .cb-ed-floatbar, .cb-ed-imgbar, .cb-emoji-panel {
   border: 1px solid var(--wl-ink); border-radius: 0;
-  background: var(--wl-panel); box-shadow: 3px 3px 0 var(--wl-ink);
+  background: var(--wl-panel); box-shadow: none;
 }
 .cb-ed-floatbar button, .cb-ed-imgbar button { border-radius: 0; }
 .cb-ed-floatbar button:hover, .cb-ed-imgbar button:hover { background: var(--wl-soft); color: var(--wl-accent); }
@@ -3313,7 +3313,7 @@ html[data-theme="dark"] .cb-alert { background: var(--wl-panel); }
   border: 1px solid var(--wl-line); border-radius: 0; background: var(--wl-panel);
 }
 .cb-wiki-card:hover, .cb-blog-card:hover, .cb-circle-card:hover, .cb-shop-card:hover {
-  transform: translate(-2px, -2px); box-shadow: 3px 3px 0 var(--wl-ink);
+  transform: translate(-2px, -2px); box-shadow: none;
 }
 
 /* ---------- 页脚 ---------- */
@@ -3381,13 +3381,13 @@ body.cb-single .cb-mobile-tabs { background: var(--wl-panel); }
 
 /* ---------- 浮层 / 遮罩 ---------- */
 .cb-drawer-mask { background: rgba(23, 23, 21, .5); }
-.cb-modal, .cb-sheet { border: 1px solid var(--wl-ink); border-radius: 0; background: var(--wl-panel); box-shadow: 5px 5px 0 var(--wl-ink); }
+.cb-modal, .cb-sheet { border: 1px solid var(--wl-ink); border-radius: 0; background: var(--wl-panel); box-shadow: none; }
 .cb-sheet-mask { background: rgba(23, 23, 21, .5); }
 
 /* ---------- 移动端 ---------- */
 @media (max-width: 860px) {
   .wl-strip__mid { display: none; }
-  .cb-header__main { background: var(--wl-panel); border-right: 1px solid var(--wl-ink); box-shadow: 4px 0 0 var(--wl-ink); }
+  .cb-header__main { background: var(--wl-panel); border-right: 1px solid var(--wl-ink); box-shadow: none; }
   .cb-drawer__head { background: var(--wl-soft-2); border-bottom: 1px solid var(--wl-line); }
   .cb-drawer__close { border-radius: 0; border-color: var(--wl-line); }
   .cb-nav a { border-bottom: 1px solid var(--wl-line); }
@@ -3465,4 +3465,48 @@ html[data-palette="blackgold"] .cb-forum-block__head .cb-forum-block__title { co
 body.island-resizing .cb-island-resizer::before {
   width: 1px;
   background: var(--wl-accent);
+}
+
+/* 顶栏二级菜单 */
+.cb-nav-item { position: relative; display: inline-flex; align-items: center; }
+.cb-nav-item__main { display: inline-flex; align-items: center; gap: 3px; }
+.cb-nav-caret { font-size: 10px; opacity: .55; line-height: 1; }
+.cb-nav-sub { display: none; position: absolute; top: calc(100% + 8px); left: 0; z-index: 150; min-width: 170px; padding: 6px 0; background: #fffdf8; border: 1px solid #1a1a1a; box-shadow: none; }
+.cb-nav-sub.open { display: block; }
+.cb-nav-sub a { display: block; padding: 8px 14px; color: #333; font-size: 13px; white-space: nowrap; }
+.cb-nav-sub a:hover { background: #f0ead8; }
+@media (min-width: 861px) { .cb-nav { overflow: visible; } }
+
+/* 二级菜单：顶栏下方整条展开面板 */
+.cb-nav-sub {
+  position: fixed; top: var(--header-height); left: 0; right: 0;
+  width: auto; min-width: 0; display: none; flex-wrap: wrap;
+  justify-content: center; gap: 6px 18px;
+  padding: 14px 16px;
+  background: #fffdf8;
+  border-top: 1px solid #1a1a1a;
+  border-bottom: 1px solid #1a1a1a;
+  box-shadow: none;
+  border-radius: 0; z-index: 99;
+}
+.cb-nav-sub.open { display: flex; }
+.cb-nav-sub a {
+  display: inline-flex; align-items: center;
+  padding: 8px 14px; border-radius: 0;
+  color: #333; font-size: 13px; white-space: nowrap;
+}
+.cb-nav-sub a:hover, .cb-nav-sub a.active { background: #f0ead8; color: #1a1a1a; }
+
+/* 二级菜单：从顶栏底部整条滑下 */
+.cb-nav-item { position: static; }
+.cb-nav-sub {
+  position: absolute; top: 100%; left: 0; right: 0;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px;
+  padding-left: max(16px, calc((100vw - 1200px) / 2 + 16px));
+  padding-right: max(16px, calc((100vw - 1200px) / 2 + 16px));
+  visibility: hidden; opacity: 0; transform: translateY(-8px); pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease, visibility .18s;
+}
+.cb-nav-sub.open {
+  visibility: visible; opacity: 1; transform: translateY(0); pointer-events: auto;
 }

@@ -194,9 +194,19 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
       <?php endif; ?>
 
       <nav class="cb-nav">
-        <?php foreach ($menus as $m): ?>
-          <a href="<?= h(str_starts_with((string)$m['url'], 'http') ? $m['url'] : url(ltrim((string)$m['url'], '/'))) ?>"
-             target="<?= h($m['target']) ?>"><?= h($m['title']) ?></a>
+        <?php foreach ($menus as $m):
+          $mUrl = str_starts_with((string)$m['url'], 'http') ? (string)$m['url'] : url(ltrim((string)$m['url'], '/'));
+          $hasSub = !empty($m['children']);
+        ?>
+          <?php if ($hasSub): ?>
+            <div class="cb-nav-item has-sub">
+              <a href="<?= h($mUrl) ?>" target="<?= h($m['target']) ?>" class="cb-nav-item__main" data-nav-sub-toggle="nav-sub-<?= (int)$m['id'] ?>">
+                <?= h($m['title']) ?><span class="cb-nav-caret" aria-hidden="true">▾</span>
+              </a>
+            </div>
+          <?php else: ?>
+            <a href="<?= h($mUrl) ?>" target="<?= h($m['target']) ?>"><?= h($m['title']) ?></a>
+          <?php endif; ?>
         <?php endforeach; ?>
         <?php if (is_admin()): ?>
           <a href="<?= h(url('admin')) ?>"><?= L('管理后台') ?></a>
@@ -366,6 +376,16 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
       <?= cb_icon('edit') ?>
     </a>
   </div>
+
+  <?php foreach ($menus as $m): if (empty($m['children'])) continue; ?>
+    <div class="cb-nav-sub" id="nav-sub-<?= (int)$m['id'] ?>" data-nav-sub-panel>
+      <?php foreach ($m['children'] as $sub):
+        $subUrl = str_starts_with((string)$sub['url'], 'http') ? (string)$sub['url'] : url(ltrim((string)$sub['url'], '/'));
+      ?>
+        <a href="<?= h($subUrl) ?>" target="<?= h($sub['target']) ?>"><?= h($sub['title']) ?></a>
+      <?php endforeach; ?>
+    </div>
+  <?php endforeach; ?>
 </header>
 <div class="cb-drawer-mask" id="cb-drawer-mask"></div>
 

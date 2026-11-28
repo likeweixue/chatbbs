@@ -184,6 +184,7 @@ Router::post('/sidebar/island-menu', $C . 'SettingController@saveIslandMenu', ['
     Router::get('/menus', $C . 'SettingController@menus');
     Router::post('/menus/save', $C . 'SettingController@menuSave', ['csrf']);
     Router::post('/menus/home', $C . 'SettingController@menuHome', ['csrf']);
+    Router::post('/menus/move', $C . 'SettingController@menuMove', ['csrf']);
     Router::post('/menus/delete/{id}', $C . 'SettingController@menuDelete', ['csrf']);
 
     /* ---------- 界面设置 ---------- */
