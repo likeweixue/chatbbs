@@ -89,13 +89,6 @@
         box.addEventListener('blur', sync);
     });
 
-    /* 删除确认（行内 form） */
-    document.querySelectorAll('form.adm-inline-del').forEach(function (f) {
-        f.addEventListener('submit', function (e) {
-            if (!confirm('确定要执行该操作吗？')) e.preventDefault();
-        });
-    });
-
     /* 自动关闭提示 */
     var alerts = document.querySelectorAll('.adm-alert');
     if (alerts.length) {
@@ -303,4 +296,39 @@
         }
     })();
 
+})();
+
+/* 内置确认弹窗：接管所有 [data-confirm] 的浏览器 confirm */
+(function () {
+  var modal = document.getElementById('adm-confirm');
+  if (!modal) return;
+  var textEl = modal.querySelector('#adm-confirm-text');
+  var okBtn = modal.querySelector('[data-confirm-ok]');
+  var cancelBtn = modal.querySelector('[data-confirm-cancel]');
+  var pending = null;
+  function close() { modal.hidden = true; pending = null; }
+  function open(msg, cb) {
+    pending = cb;
+    textEl.textContent = msg || '确定执行此操作？';
+    modal.hidden = false;
+    okBtn.focus();
+  }
+  okBtn.addEventListener('click', function () {
+    var cb = pending; close(); if (cb) cb();
+  });
+  cancelBtn.addEventListener('click', close);
+  modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !modal.hidden) close(); });
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-confirm]');
+    if (!el) return;
+    if (el.dataset.cbConfirmed === '1') { delete el.dataset.cbConfirmed; return; }
+    e.preventDefault();
+    e.stopPropagation();
+    open(el.getAttribute('data-confirm'), function () {
+      el.dataset.cbConfirmed = '1';
+      el.click();
+      delete el.dataset.cbConfirmed;
+    });
+  }, true);
 })();

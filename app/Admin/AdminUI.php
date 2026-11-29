@@ -34,7 +34,7 @@ class AdminUI
             }
             foreach ($bulk as $b) {
                 $html .= '<button class="adm-btn ' . h($b['class'] ?? '') . '" type="submit" name="act" value="' . h($b['value']) . '"'
-                    . (($b['confirm'] ?? false) ? ' onclick="return confirm(\'' . h((string)$b['confirm']) . '\')"' : '')
+                    . (($b['confirm'] ?? false) ? ' data-confirm="' . h((string)$b['confirm']) . '"' : '')
                     . '>' . h($b['label']) . '</button>';
             }
             $html .= '</div></div></form>';
@@ -86,11 +86,11 @@ class AdminUI
                                 . h((string)($row[$rowKey] ?? '')) . '">';
                         }
                         $html .= '<button class="adm-link ' . h($a['class'] ?? '') . '" type="submit"'
-                            . (($a['confirm'] ?? false) ? ' onclick="return confirm(\'' . h((string)$a['confirm']) . '\')"' : '')
+                            . (($a['confirm'] ?? false) ? ' data-confirm="' . h((string)$a['confirm']) . '"' : '')
                             . '>' . h($a['label']) . '</button></form>';
                     } else {
                         $html .= '<a class="adm-link" href="' . h($url) . '"'
-                            . (($a['confirm'] ?? false) ? ' onclick="return confirm(\'' . h((string)$a['confirm']) . '\')"' : '')
+                            . (($a['confirm'] ?? false) ? ' data-confirm="' . h((string)$a['confirm']) . '"' : '')
                             . '>' . h($a['label']) . '</a>';
                     }
                 }

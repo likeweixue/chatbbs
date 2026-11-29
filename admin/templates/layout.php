@@ -183,6 +183,16 @@ foreach ($menu as $gk => $group) {
 })();
 </script>
 <script>window.CB_ADMIN_CSRF = '<?= h(csrf_token()) ?>';</script>
+
+<div class="adm-confirm-mask" id="adm-confirm" hidden>
+  <div class="adm-confirm-box" role="dialog" aria-modal="true" aria-labelledby="adm-confirm-text">
+    <div class="adm-confirm-text" id="adm-confirm-text"></div>
+    <div class="adm-confirm-actions">
+      <button type="button" class="adm-btn" data-confirm-cancel>取消</button>
+      <button type="button" class="adm-btn primary" data-confirm-ok>确定</button>
+    </div>
+  </div>
+</div>
 <script src="<?= h(admin_asset('js/admin.js') . '?v=' . CB_VERSION) ?>"></script>
 <script>
 /* 顶栏设置搜索：输入关键词即列出匹配菜单，回车跳第一项 */

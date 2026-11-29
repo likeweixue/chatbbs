@@ -939,3 +939,11 @@ html[data-adm-theme="dark"] .adm-page-head { background: #232a36; }
 .adm-menu-root-drop.is-drop-target { border-color: var(--adm-primary, #4d698e); color: var(--adm-primary, #4d698e); background: var(--adm-primary-light, #eef3fa); }
 .adm-menu-indent { color: var(--adm-text-muted, #8a94a0); margin-right: 2px; }
 .adm-menu-row.is-child td { background: var(--adm-bg-sub, #f7f9fc); }
+
+/* 内置确认弹窗 */
+.adm-confirm-mask { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.38); padding: 20px; }
+.adm-confirm-mask[hidden] { display: none; }
+.adm-confirm-box { width: min(420px, 100%); background: var(--adm-surface, #fff); border: 1px solid var(--adm-border, #dfe3e8); border-radius: 10px; box-shadow: 0 18px 50px rgba(0,0,0,.2); padding: 22px; }
+.adm-confirm-text { font-size: 15px; color: var(--adm-text, #1f2329); line-height: 1.6; }
+.adm-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.adm-confirm-actions .adm-btn { min-width: 76px; }

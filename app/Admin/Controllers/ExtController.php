@@ -18,6 +18,150 @@ use App\Services\Island;
 class ExtController extends BaseAdmin
 {
     /* ================== 插件 ================== */
+    /** 安装上传的 zip 包（主题 / 插件 / 语言包） */
+    private function installZip(string $kind): void
+    {
+        $file = $_FILES['package'] ?? null;
+        if (!$file || (int)($file['error'] ?? 1) !== UPLOAD_ERR_OK) {
+            $this->back('请选择要上传的压缩包', 'error');
+        }
+        if ((int)$file['size'] > 30 * 1024 * 1024) {
+            $this->back('压缩包不能超过 30MB', 'error');
+        }
+        $name = (string)($file['name'] ?? '');
+        if (strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'zip') {
+            $this->back('只支持 .zip 压缩包', 'error');
+        }
+        if (!class_exists('ZipArchive')) {
+            $this->back('服务器未启用 ZipArchive 扩展', 'error');
+        }
+        $tmp = CB_ROOT . '/data/tmp/install_' . bin2hex(random_bytes(4));
+        if (!is_dir(dirname($tmp))) {
+            @mkdir(dirname($tmp), 0775, true);
+        }
+        @mkdir($tmp, 0775, true);
+        $zip = new \ZipArchive();
+        if ($zip->open((string)$file['tmp_name']) !== true) {
+            $this->back('压缩包无法读取', 'error');
+        }
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $entry = (string)$zip->getNameIndex($i);
+            if (str_contains($entry, '..') || str_starts_with($entry, '/')) {
+                $zip->close();
+                $this->back('压缩包路径不合法', 'error');
+            }
+        }
+        $zip->extractTo($tmp);
+        $zip->close();
+
+        // 找到包根目录（可能多包一层文件夹）
+        $find = static function (string $dir, string $target): ?string {
+            $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
+            foreach ($it as $f) {
+                if ($f->isFile() && $f->getFilename() === $target) {
+                    return $f->getPathname();
+                }
+            }
+            return null;
+        };
+
+        try {
+            if ($kind === 'theme') {
+                $json = $find($tmp, 'theme.json');
+                if (!$json) {
+                    throw new \RuntimeException('压缩包里没有 theme.json');
+                }
+                $meta = json_decode((string)file_get_contents($json), true);
+                $slug = basename((string)($meta['slug'] ?? dirname($json)));
+                $slug = preg_replace('/[^a-zA-Z0-9_-]/', '', $slug) ?: '';
+                if ($slug === '') {
+                    throw new \RuntimeException('主题标识不合法');
+                }
+                $target = CB_THEME_DIR . '/' . $slug;
+                if (is_dir($target)) {
+                    throw new \RuntimeException('主题已存在：' . $slug);
+                }
+                if (!@rename(dirname($json), $target)) {
+                    throw new \RuntimeException('主题移动失败，请检查目录权限');
+                }
+            } elseif ($kind === 'plugin') {
+                $json = $find($tmp, 'plugin.json');
+                if (!$json) {
+                    throw new \RuntimeException('压缩包里没有 plugin.json');
+                }
+                $meta = json_decode((string)file_get_contents($json), true);
+                $slug = basename((string)($meta['slug'] ?? dirname($json)));
+                $slug = preg_replace('/[^a-zA-Z0-9_-]/', '', $slug) ?: '';
+                if ($slug === '') {
+                    throw new \RuntimeException('插件标识不合法');
+                }
+                $target = CB_PLUGIN_DIR . '/' . $slug;
+                if (is_dir($target)) {
+                    throw new \RuntimeException('插件已存在：' . $slug);
+                }
+                if (!@rename(dirname($json), $target)) {
+                    throw new \RuntimeException('插件移动失败，请检查目录权限');
+                }
+            } else {
+                $php = $find($tmp, '');
+                $langFile = null;
+                $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($tmp, \FilesystemIterator::SKIP_DOTS));
+                foreach ($it as $f) {
+                    if ($f->isFile() && strtolower($f->getExtension()) === 'php') {
+                        $langFile = $f->getPathname();
+                        break;
+                    }
+                }
+                if (!$langFile) {
+                    throw new \RuntimeException('压缩包里没有语言包 .php 文件');
+                }
+                $target = CB_ROOT . '/config/lang/' . basename($langFile);
+                if (file_exists($target)) {
+                    throw new \RuntimeException('语言包已存在：' . basename($langFile));
+                }
+                if (!@copy($langFile, $target)) {
+                    throw new \RuntimeException('语言包复制失败');
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->back($e->getMessage(), 'error');
+        } finally {
+            $this->removeDir($tmp);
+        }
+        \App\Core\Cache::forget('settings');
+        $this->log('安装' . $kind, $name);
+        $this->back('安装成功');
+    }
+
+    private function removeDir(string $dir): void
+    {
+        if (!is_dir($dir)) return;
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($it as $f) {
+            $f->isDir() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+        }
+        @rmdir($dir);
+    }
+
+    private function installForm(string $kind, string $action, string $tip): string
+    {
+        return '<div id="install-box" class="hide" style="margin-bottom:12px">'
+            . '<form method="post" action="' . h($action) . '" enctype="multipart/form-data" class="adm-form">'
+            . csrf_field()
+            . '<div class="adm-form-item"><label>安装' . h($kind) . '</label><div class="adm-field">'
+            . '<input class="adm-input" type="file" name="package" accept=".zip" required>'
+            . '<div class="adm-form-tip">' . h($tip) . '</div></div></div>'
+            . '<button class="adm-btn primary" type="submit">上传并安装</button>'
+            . '</form></div>';
+    }
+
+    public function themeUpload(): void { $this->installZip('theme'); }
+    public function pluginUpload(): void { $this->installZip('plugin'); }
+    public function languageUpload(): void { $this->installZip('lang'); }
+
     public function plugins(): string
     {
         $rows = Database::fetchAll('SELECT * FROM ' . Database::table('plugins') . ' ORDER BY id ASC');
@@ -45,7 +189,11 @@ class ExtController extends BaseAdmin
         }
 
         $html = '<div class="adm-alert info">插件目录：<code>' . h(CB_PLUGIN_DIR) . '</code>，将插件文件夹放入后点击"安装"即可识别；本版本插件仅登记与开关，具体行为由插件自身实现。</div>';
-        $html .= AdminUI::table([
+        $html .= '<div class="adm-panel"><div class="adm-panel-head">插件管理'
+            . '<button class="adm-btn sm" type="button" style="float:right" onclick="document.getElementById(\'install-box\').classList.toggle(\'hide\')">安装</button>'
+            . '</div><div class="adm-panel-body">'
+            . $this->installForm('插件', admin_url('plugins/upload'), '支持 .zip 压缩包，包内需包含 plugin.json。')
+            . AdminUI::table([
             'primary' => 'id',
             'rows' => $rows,
             'columns' => [
@@ -63,7 +211,7 @@ class ExtController extends BaseAdmin
                 ['label' => '禁用', 'url' => admin_url('plugins/toggle/{id}/0'), 'type' => 'post'],
                 ['label' => '卸载', 'url' => admin_url('plugins/remove/{id}'), 'type' => 'post', 'class' => 'danger', 'confirm' => '确定卸载该插件？'],
             ],
-        ]);
+        ]) . '</div></div>';
         return $this->pageView('插件管理', 'plugins', $html);
     }
 
@@ -136,7 +284,11 @@ class ExtController extends BaseAdmin
         }
 
         $html = '<div class="adm-alert info">当前启用主题：<b>' . h($current) . '</b>；主题目录：<code>' . h(CB_THEME_DIR) . '</code></div>';
-        $html .= AdminUI::table([
+        $html .= '<div class="adm-panel"><div class="adm-panel-head">主题管理'
+            . '<button class="adm-btn sm" type="button" style="float:right" onclick="document.getElementById(\'install-box\').classList.toggle(\'hide\')">安装</button>'
+            . '</div><div class="adm-panel-body">'
+            . $this->installForm('主题', admin_url('themes/upload'), '支持 .zip 压缩包，包内需包含 theme.json；安装后自动出现在主题列表。')
+            . AdminUI::table([
             'primary' => 'id',
             'rows' => $rows,
             'columns' => [
@@ -152,7 +304,7 @@ class ExtController extends BaseAdmin
                     'hidden' => ['slug' => 'slug']],
                 ['label' => '编辑', 'url' => admin_url('themes?edit={slug}')],
             ],
-        ]);
+        ]) . '</div></div>';
 
         return $this->pageView('主题管理', 'themes', $html);
     }
@@ -523,7 +675,11 @@ class ExtController extends BaseAdmin
         }
 
         $html = '<div class="adm-alert info">语言包目录：<code>' . h(CB_ROOT . '/config/lang') . '</code>，新增语言包后在此切换。</div>';
-        $html .= AdminUI::table([
+        $html .= '<div class="adm-panel"><div class="adm-panel-head">语言包管理'
+            . '<button class="adm-btn sm" type="button" style="float:right" onclick="document.getElementById(\'install-box\').classList.toggle(\'hide\')">安装</button>'
+            . '</div><div class="adm-panel-body">'
+            . $this->installForm('语言包', admin_url('languages/upload'), '支持 .zip 压缩包，包内为 config/lang 风格的 .php 语言文件。')
+            . AdminUI::table([
             'primary' => 'id',
             'rows' => $rows,
             'columns' => [
@@ -537,7 +693,7 @@ class ExtController extends BaseAdmin
                 ['label' => '启用', 'url' => admin_url('languages/enable/{id}'), 'type' => 'post',
                     'hidden' => ['code' => 'code']],
             ],
-        ]);
+        ]) . '</div></div>';
         return $this->pageView('语言包管理', 'languages', $html);
     }
 

@@ -56,7 +56,7 @@ class ChatGroupController extends BaseAdmin
                     . '<td>' . ((int)$g['is_open'] === 1 ? '<span class="adm-tag green">公开</span>' : '<span class="adm-tag">私有</span>') . '</td>'
                     . '<td>' . h((string)$g['created_at']) . '</td>'
                     . '<td><a class="adm-btn sm danger" href="' . h(admin_url('chat-groups/delete/' . (int)$g['id'])) . '"'
-                    . ' onclick="return confirm(\'确定解散该群？群消息会一并删除，不可恢复\')">解散</a></td>'
+                    . '  data-confirm="确定解散该群？群消息会一并删除，不可恢复">解散</a></td>'
                     . '</tr>';
             }
             $html .= '</tbody></table>';

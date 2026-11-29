@@ -66,7 +66,7 @@ class ForbiddenWordController extends BaseAdmin
                     . '<a class="adm-btn sm" href="' . h(admin_url('forbidden-words/toggle/' . (int)$r['id'])) . '">'
                     . ($on ? '停用' : '启用') . '</a> '
                     . '<a class="adm-btn sm danger" href="' . h(admin_url('forbidden-words/delete/' . (int)$r['id'])) . '"'
-                    . ' onclick="return confirm(\'确定删除该违禁词？\')">删除</a>'
+                    . '  data-confirm="确定删除该违禁词？">删除</a>'
                     . '</td></tr>';
             }
             $html .= '</tbody></table>';

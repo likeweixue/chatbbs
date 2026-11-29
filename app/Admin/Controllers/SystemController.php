@@ -113,7 +113,7 @@ class SystemController extends BaseAdmin
             . '<div class="spacer"></div>'
             . '<form method="post" action="' . h(admin_url('logs/clear')) . '" style="display:inline">'
             . csrf_field()
-            . '<button class="adm-btn danger" type="submit" onclick="return confirm(\'确定清空全部系统日志？\')">清空日志</button></form>'
+            . '<button class="adm-btn danger" type="submit"  data-confirm="确定清空全部系统日志？">清空日志</button></form>'
             . '</div>';
 
         $html .= AdminUI::table([
@@ -243,10 +243,10 @@ class SystemController extends BaseAdmin
                 . '<a class="adm-link" href="' . h(admin_url('backup/download?file=' . urlencode((string)$r['name']))) . '">下载</a>'
                 . '<form method="post" action="' . h(admin_url('backup/restore')) . '" style="display:inline">'
                 . csrf_field() . '<input type="hidden" name="file" value="' . h((string)$r['name']) . '">'
-                . '<button class="adm-link" type="submit" onclick="return confirm(\'确定用该备份恢复数据库？当前数据将被覆盖！\')">恢复</button></form>'
+                . '<button class="adm-link" type="submit"  data-confirm="确定用该备份恢复数据库？当前数据将被覆盖！">恢复</button></form>'
                 . '<form method="post" action="' . h(admin_url('backup/delete')) . '" style="display:inline">'
                 . csrf_field() . '<input type="hidden" name="file" value="' . h((string)$r['name']) . '">'
-                . '<button class="adm-link danger" type="submit" onclick="return confirm(\'确定删除该备份？\')">删除</button></form>'
+                . '<button class="adm-link danger" type="submit"  data-confirm="确定删除该备份？">删除</button></form>'
                 . '</div></td></tr>';
         }
         $html .= $rows ? '' : '<tr><td colspan="4" class="adm-empty">暂无备份文件</td></tr>';
@@ -531,7 +531,7 @@ class SystemController extends BaseAdmin
             . '<input type="hidden" name="pkg" value="' . h(basename($target)) . '">'
             . '<label class="adm-checkbox" style="margin-bottom:12px">'
             . '<input type="checkbox" name="backup" value="1" checked> 升级前自动备份数据库</label>'
-            . '<div><button class="adm-btn danger" type="submit" onclick="return confirm(\'确定开始升级？\')">开始升级</button> '
+            . '<div><button class="adm-btn danger" type="submit"  data-confirm="确定开始升级？">开始升级</button> '
             . '<a class="adm-btn" href="' . h(admin_url('upgrade')) . '">取消</a></div>'
             . '</form></div></div>';
 

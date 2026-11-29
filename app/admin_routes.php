@@ -210,11 +210,13 @@ Router::post('/sidebar/island-menu', $C . 'SettingController@saveIslandMenu', ['
     /* ---------- 扩展管理 ---------- */
     Router::get('/plugins', $C . 'ExtController@plugins');
     Router::post('/plugins/install/{id}', $C . 'ExtController@pluginInstall', ['csrf']);
+    Router::post('/plugins/upload', $C . 'ExtController@pluginUpload', ['csrf']);
     Router::post('/plugins/toggle/{id}/{enable}', $C . 'ExtController@pluginToggle', ['csrf']);
     Router::post('/plugins/remove/{id}', $C . 'ExtController@pluginRemove', ['csrf']);
 
     Router::get('/themes', $C . 'ExtController@themes');
     Router::post('/themes/enable/{id}', $C . 'ExtController@themeEnable', ['csrf']);
+    Router::post('/themes/upload', $C . 'ExtController@themeUpload', ['csrf']);
     Router::post('/themes/appearance', $C . 'ExtController@themeAppearance', ['csrf']);
 Router::post('/themes/layout', $C . 'ExtController@themeLayoutSave', ['csrf']);
 Router::post('/themes/default-layout', $C . 'ExtController@themeDefaultLayoutSave', ['csrf']);
@@ -226,6 +228,7 @@ Router::post('/medals/delete/{id}', $C . 'MedalController@delete', ['csrf']);
 
     Router::get('/languages', $C . 'ExtController@languages');
     Router::post('/languages/enable/{id}', $C . 'ExtController@languageEnable', ['csrf']);
+    Router::post('/languages/upload', $C . 'ExtController@languageUpload', ['csrf']);
 
     /* ---------- 系统工具 ---------- */
     Router::get('/cache', $C . 'SystemController@cache');
