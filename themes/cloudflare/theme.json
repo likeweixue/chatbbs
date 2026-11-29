@@ -1,0 +1,8 @@
+{
+    "name": "Cloudflare",
+    "slug": "cloudflare",
+    "version": "1.0.2",
+    "author": "ChatBBS Themes",
+    "description": "参考 Cloudflare 控制台的清晰后台风格：白色面板、浅灰画布、细边框、蓝色链接与品牌橙主按钮；支持暗色模式、移动端及全部布局。",
+    "supports": ["dark-mode", "responsive", "sidebar-right", "island", "single-column"]
+}
