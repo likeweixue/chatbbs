@@ -130,17 +130,15 @@ if (!function_exists('admin_url')) {
     function admin_url(string $path = ''): string
     {
         $path = ltrim($path, '/');
-        if (cb_url_mode() === 'query') {
-            $query = '';
-            $pos = strpos($path, '?');
-            if ($pos !== false) {
-                $query = substr($path, $pos + 1);
-                $path = substr($path, 0, $pos);
-            }
-            $u = site_base() . '/admin/index.php' . ($path === '' ? '' : '?r=' . $path);
-            return $query !== '' ? $u . ($path === '' ? '?' : '&') . $query : $u;
+        // 后台统一走 /admin/index.php?r=...，不参与前台伪静态，避免 /admin/xxx 404
+        $query = '';
+        $pos = strpos($path, '?');
+        if ($pos !== false) {
+            $query = substr($path, $pos + 1);
+            $path = substr($path, 0, $pos);
         }
-        return site_base() . '/admin' . ($path === '' ? '' : '/' . $path);
+        $u = site_base() . '/admin/index.php' . ($path === '' ? '' : '?r=' . $path);
+        return $query !== '' ? $u . ($path === '' ? '?' : '&') . $query : $u;
     }
 }
 
