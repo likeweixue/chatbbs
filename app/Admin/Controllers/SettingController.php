@@ -544,6 +544,16 @@ class SettingController extends BaseAdmin
         (function () {
           var dragId = 0;
           var root = document.getElementById("menu-root-drop");
+          function dropPos(tr, e) {
+            var r = tr.getBoundingClientRect();
+            var y = e.clientY - r.top;
+            if (y < r.height * 0.32) return "before";
+            if (y > r.height * 0.68) return "after";
+            return "child";
+          }
+          function clearMarks(tr) {
+            tr.classList.remove("is-drop-target", "is-drop-before", "is-drop-after");
+          }
           document.querySelectorAll(".adm-menu-row").forEach(function (tr) {
             tr.addEventListener("dragstart", function (e) {
               dragId = tr.getAttribute("data-menu-id");
@@ -552,18 +562,20 @@ class SettingController extends BaseAdmin
             });
             tr.addEventListener("dragend", function () { tr.classList.remove("is-dragging"); dragId = 0; });
             tr.addEventListener("dragover", function (e) {
-              if (tr.getAttribute("data-menu-parent") !== "0") return;
               e.preventDefault();
-              tr.classList.add("is-drop-target");
+              var pos = dropPos(tr, e);
+              clearMarks(tr);
+              tr.classList.add(pos === "child" ? "is-drop-target" : (pos === "before" ? "is-drop-before" : "is-drop-after"));
             });
-            tr.addEventListener("dragleave", function () { tr.classList.remove("is-drop-target"); });
+            tr.addEventListener("dragleave", function () { clearMarks(tr); });
             tr.addEventListener("drop", function (e) {
               e.preventDefault();
-              tr.classList.remove("is-drop-target");
+              var pos = dropPos(tr, e);
+              clearMarks(tr);
               var id = dragId || e.dataTransfer.getData("text/plain");
-              var parent = tr.getAttribute("data-menu-id");
-              if (!id || !parent || id === parent) return;
-              move(id, parent);
+              var target = tr.getAttribute("data-menu-id");
+              if (!id || !target || id === target) return;
+              move(id, target, pos);
             });
           });
           if (root) {
@@ -572,14 +584,14 @@ class SettingController extends BaseAdmin
             root.addEventListener("drop", function (e) {
               e.preventDefault(); root.classList.remove("is-drop-target");
               var id = dragId || e.dataTransfer.getData("text/plain");
-              if (id) move(id, "0");
+              if (id) move(id, 0, "root");
             });
           }
-          function move(id, parent) {
+          function move(id, target, position) {
             fetch("' . admin_url('menus/move') . '", {
               method: "POST",
               headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Requested-With": "XMLHttpRequest" },
-              body: "_csrf=" + encodeURIComponent(window.CB_ADMIN_CSRF || "") + "&id=" + encodeURIComponent(id) + "&parent_id=" + encodeURIComponent(parent)
+              body: "_csrf=" + encodeURIComponent(window.CB_ADMIN_CSRF || "") + "&id=" + encodeURIComponent(id) + "&target_id=" + encodeURIComponent(target) + "&position=" + encodeURIComponent(position)
             }).then(function (r) { return r.json(); }).then(function (res) {
               if (res.ok) location.reload(); else alert(res.msg || "移动失败");
             }).catch(function () { alert("网络异常"); });
@@ -624,23 +636,96 @@ class SettingController extends BaseAdmin
         $this->back('菜单已保存');
     }
 
-    /** 拖动菜单调整层级 */
+    /** 拖动菜单：排序（before / after）或挂为子菜单（child） */
     public function menuMove(): void
     {
         $id = Request::int('id');
-        $parentId = Request::int('parent_id', 0);
-        if ($id <= 0 || $id === $parentId) {
-            $this->json(['ok' => false, 'msg' => '参数错误']);
+        $targetId = Request::int('target_id', 0);
+        $position = (string)Request::post('position', '');
+        $row = $id > 0 ? Database::fetch('SELECT * FROM ' . Database::table('menus') . ' WHERE id = ?', [$id]) : null;
+        if (!$row) {
+            $this->json(['ok' => false, 'msg' => '菜单不存在']);
         }
-        if ($parentId > 0) {
-            $parent = Database::fetch('SELECT id, parent_id FROM ' . Database::table('menus') . ' WHERE id = ?', [$parentId]);
-            if (!$parent || (int)$parent['parent_id'] !== 0) {
+
+        // 兼容旧参数：parent_id 直接挂载
+        if ($position === '' && $targetId === 0) {
+            $parentId = Request::int('parent_id', 0);
+            if ($parentId === $id) {
+                $this->json(['ok' => false, 'msg' => '不能挂到自己下面']);
+            }
+            if ($parentId > 0) {
+                $parent = Database::fetch('SELECT id, parent_id FROM ' . Database::table('menus') . ' WHERE id = ?', [$parentId]);
+                if (!$parent || (int)$parent['parent_id'] !== 0) {
+                    $this->json(['ok' => false, 'msg' => '只能挂到顶级菜单下']);
+                }
+            }
+            if ($parentId > 0 && (int)Database::value('SELECT COUNT(*) FROM ' . Database::table('menus') . ' WHERE parent_id = ?', [$id])) {
+                $this->json(['ok' => false, 'msg' => '该菜单还有子菜单，不能移动为二级菜单']);
+            }
+            Database::update('menus', ['parent_id' => $parentId, 'sort_order' => $this->nextSort($parentId)], 'id = ?', ['i' => $id]);
+            $this->json(['ok' => true]);
+        }
+
+        // 拖到顶部空白：放到顶级菜单末尾
+        if ($position === 'root' || ($targetId === 0 && $position === 'after')) {
+            if ((int)Database::value('SELECT COUNT(*) FROM ' . Database::table('menus') . ' WHERE parent_id = ?', [$id])) {
+                $this->json(['ok' => false, 'msg' => '该菜单还有子菜单，不能移动为顶级菜单']);
+            }
+            Database::update('menus', ['parent_id' => 0, 'sort_order' => $this->nextSort(0)], 'id = ?', ['i' => $id]);
+            $this->json(['ok' => true]);
+        }
+
+        $target = Database::fetch('SELECT * FROM ' . Database::table('menus') . ' WHERE id = ?', [$targetId]);
+        if (!$target) {
+            $this->json(['ok' => false, 'msg' => '目标菜单不存在']);
+        }
+
+        if ($position === 'child') {
+            if ((int)$target['parent_id'] !== 0) {
                 $this->json(['ok' => false, 'msg' => '只能挂到顶级菜单下']);
             }
+            if ((int)Database::value('SELECT COUNT(*) FROM ' . Database::table('menus') . ' WHERE parent_id = ?', [$id])) {
+                $this->json(['ok' => false, 'msg' => '该菜单还有子菜单，不能移动为二级菜单']);
+            }
+            Database::update('menus', ['parent_id' => (int)$target['id'], 'sort_order' => $this->nextSort((int)$target['id'])], 'id = ?', ['i' => $id]);
+            $this->json(['ok' => true]);
         }
-        Database::update('menus', ['parent_id' => $parentId], 'id = ?', ['i' => $id]);
-        $this->log('移动菜单', 'ID:' . $id . ' → 父级 ' . $parentId);
+
+        if (!in_array($position, ['before', 'after'], true)) {
+            $this->json(['ok' => false, 'msg' => '未知的拖拽位置']);
+        }
+        if ($targetId === $id) {
+            $this->json(['ok' => false, 'msg' => '不能拖到自己旁边']);
+        }
+        // 不能把父菜单拖到自己的子菜单旁边（会形成三级）
+        if ((int)$target['parent_id'] === $id) {
+            $this->json(['ok' => false, 'msg' => '不能移动到自己的子菜单下']);
+        }
+        if ($position === 'after' && (int)Database::value('SELECT COUNT(*) FROM ' . Database::table('menus') . ' WHERE parent_id = ?', [$id])) {
+            $this->json(['ok' => false, 'msg' => '该菜单还有子菜单，不能移动为同级菜单']);
+        }
+        $parentId = (int)$target['parent_id'];
+        $siblings = Database::fetchAll(
+            'SELECT id FROM ' . Database::table('menus') . ' WHERE parent_id = ? AND id <> ? ORDER BY sort_order, id',
+            [$parentId, $id]
+        );
+        $ids = array_map(static fn($r) => (int)$r['id'], $siblings);
+        $idx = array_search($targetId, $ids, true);
+        if ($idx === false) {
+            $this->json(['ok' => false, 'msg' => '目标不在同一级']);
+        }
+        $insertAt = $position === 'before' ? (int)$idx : (int)$idx + 1;
+        array_splice($ids, $insertAt, 0, [$id]);
+        foreach ($ids as $i => $mid) {
+            Database::update('menus', ['parent_id' => $parentId, 'sort_order' => ($i + 1) * 10], 'id = ?', ['i' => $mid]);
+        }
         $this->json(['ok' => true]);
+    }
+
+    private function nextSort(int $parentId): int
+    {
+        $max = (int)Database::value('SELECT MAX(sort_order) FROM ' . Database::table('menus') . ' WHERE parent_id = ?', [$parentId]);
+        return $max + 10;
     }
 
     public function menuHome(): void
