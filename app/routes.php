@@ -40,6 +40,7 @@ Router::post('/circle/create', \App\Controllers\CircleController::class . '@stor
 Router::get('/circle/{id}', \App\Controllers\CircleController::class . '@view');
 Router::post('/circle/{id}/join', \App\Controllers\CircleController::class . '@join', ['auth', 'csrf']);
 Router::post('/circle/{id}/leave', \App\Controllers\CircleController::class . '@leave', ['auth', 'csrf']);
+Router::post('/circle/{id}/update', \App\Controllers\CircleController::class . '@update', ['auth', 'csrf']);
 Router::get('/circle/{id}/post', \App\Controllers\CircleController::class . '@postForm', ['auth']);
 Router::post('/circle/{id}/post', \App\Controllers\CircleController::class . '@storePost', ['auth', 'csrf']);
 
@@ -106,6 +107,8 @@ Router::get('/chat/group/{id}', \App\Controllers\ChatController::class . '@group
 Router::post('/chat/send', \App\Controllers\ChatController::class . '@send', ['auth', 'csrf']);
 Router::post('/chat/create', \App\Controllers\ChatController::class . '@createGroup', ['auth', 'csrf']);
 Router::post('/chat/join/{id}', \App\Controllers\ChatController::class . '@joinGroup', ['auth', 'csrf']);
+Router::post('/chat/request/{id}', \App\Controllers\ChatController::class . '@handleRequest', ['auth', 'csrf']);
+Router::get('/api/chat/requests/{id}', \App\Controllers\ChatController::class . '@requests', ['auth']);
 Router::post('/chat/leave/{id}', \App\Controllers\ChatController::class . '@leaveGroup', ['auth', 'csrf']);
 Router::post('/chat/invite/{id}', \App\Controllers\ChatController::class . '@invite', ['auth', 'csrf']);
 Router::post('/chat/discover', \App\Controllers\ChatController::class . '@toggleDiscover', ['auth', 'csrf']);

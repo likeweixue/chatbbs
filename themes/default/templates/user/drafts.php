@@ -15,7 +15,7 @@
           </div>
           <form method="post" action="<?= h(url('user/draft/' . $d['id'] . '/delete')) ?>" style="display:inline">
             <?= csrf_field() ?>
-            <button class="cb-btn sm" type="submit" onclick="return confirm('删除该草稿？')"><?= L('删除') ?></button>
+            <button class="cb-btn sm" type="submit" data-confirm="删除该草稿？"><?= L('删除') ?></button>
           </form>
         </div>
       <?php endforeach; ?>

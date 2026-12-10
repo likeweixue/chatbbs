@@ -404,4 +404,91 @@ class ChatGroup
             // 表缺失时忽略，避免后台解散群把整站打成 500
         }
     }
+
+    /* ---------------- 加入申请 ---------------- */
+
+    public static function request(int $groupId, int $userId): bool
+    {
+        if ($groupId <= 0 || $userId <= 0 || self::isMember($groupId, $userId)) {
+            return false;
+        }
+        try {
+            $exists = Database::value(
+                'SELECT id FROM ' . Database::table('chat_group_requests') . ' WHERE group_id = ? AND user_id = ? AND status = 0',
+                [$groupId, $userId]
+            );
+            if ($exists) {
+                return true;
+            }
+            Database::insert('chat_group_requests', [
+                'group_id' => $groupId,
+                'user_id' => $userId,
+                'status' => 0,
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
+            return true;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    public static function pendingRequests(int $groupId): array
+    {
+        return self::attempt(
+            static fn() => Database::fetchAll(
+                'SELECT r.*, u.username, u.nickname, u.avatar FROM ' . Database::table('chat_group_requests') . ' r'
+                . ' LEFT JOIN ' . Database::table('users') . ' u ON u.id = r.user_id'
+                . ' WHERE r.group_id = ? AND r.status = 0 ORDER BY r.id ASC',
+                [$groupId]
+            ),
+            []
+        );
+    }
+
+    public static function pendingCount(int $groupId): int
+    {
+        return (int)self::attempt(
+            static fn() => Database::value(
+                'SELECT COUNT(*) FROM ' . Database::table('chat_group_requests') . ' WHERE group_id = ? AND status = 0',
+                [$groupId],
+                0
+            ),
+            0
+        );
+    }
+
+    /** 通过 / 拒绝申请 */
+    public static function handleRequest(int $requestId, bool $approve, int $actorId): bool
+    {
+        $row = self::attempt(
+            static fn() => Database::fetch('SELECT * FROM ' . Database::table('chat_group_requests') . ' WHERE id = ?', [$requestId]),
+            null
+        );
+        if (!$row || (int)$row['status'] !== 0) {
+            return false;
+        }
+        $group = self::find((int)$row['group_id']);
+        if (!$group || ((int)$group['owner_id'] !== $actorId && !\App\Core\Auth::isAdmin())) {
+            return false;
+        }
+        Database::update('chat_group_requests', ['status' => $approve ? 1 : 2], 'id = ?', ['i' => $requestId]);
+        if ($approve) {
+            self::addMember((int)$row['group_id'], (int)$row['user_id']);
+            \App\Models\Notification::send(
+                (int)$row['user_id'],
+                'group',
+                '群申请已通过',
+                '你已加入群聊「' . (string)$group['name'] . '」',
+                url('chat/group/' . (int)$row['group_id']),
+                $actorId
+            );
+        }
+        return true;
+    }
+
+    public static function isOwner(int $groupId, int $userId): bool
+    {
+        $group = self::find($groupId);
+        return $group && (int)$group['owner_id'] === $userId;
+    }
 }

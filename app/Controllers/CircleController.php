@@ -20,10 +20,24 @@ class CircleController extends BaseController
     public function index(): string
     {
         $circles = Circle::all();
+        $myId = (int)(Auth::id() ?? 0);
+        $canManage = [];
+        if (\App\Core\Auth::isAdmin()) {
+            foreach ($circles as $c) {
+                $canManage[(int)$c['id']] = true;
+            }
+        } elseif ($myId > 0) {
+            foreach ($circles as $c) {
+                if ((int)($c['owner_id'] ?? 0) === $myId) {
+                    $canManage[(int)$c['id']] = true;
+                }
+            }
+        }
         return $this->render('circle/index', [
             'title' => L('圈子'),
             'circles' => $circles,
-            'my_id' => (int)(Auth::id() ?? 0),
+            'can_manage_ids' => $canManage,
+            'my_id' => $myId,
             'can_create' => $this->canCreate(),
         ]);
     }
@@ -106,7 +120,42 @@ class CircleController extends BaseController
             'is_member' => $isMember,
             'members' => Circle::members($id, 24),
             'can_post' => $uid > 0 && ($isMember || Auth::isModerator()),
+            'can_edit' => (bool)$isOwnerOrAdmin,
+            'open_edit' => Request::get('edit', '') === '1',
         ]);
+    }
+
+    /** 圈主 / 管理员编辑圈子资料 */
+    public function update(int $id): void
+    {
+        $this->requireLogin();
+        $circle = Circle::find($id);
+        if (!$circle) {
+            \App\Core\Session::flash('error', '圈子不存在');
+            \redirect('circles');
+        }
+        $uid = (int)$this->userId();
+        if (!Auth::isAdmin() && (int)($circle['owner_id'] ?? 0) !== $uid) {
+            \App\Core\Session::flash('error', '只有圈主或管理员可以编辑');
+            \redirect('circle/' . $id);
+        }
+        $name = trim((string)Request::post('name', ''));
+        if ($name === '') {
+            \App\Core\Session::flash('error', '圈子名称不能为空');
+            \redirect('circle/' . $id);
+        }
+        $data = [
+            'name' => mb_substr($name, 0, 80),
+            'description' => mb_substr(trim((string)Request::post('description', '')), 0, 500),
+            'icon' => mb_substr(trim((string)Request::post('icon', '')), 0, 500),
+        ];
+        $color = trim((string)Request::post('color', ''));
+        if (preg_match('/^#[0-9a-fA-F]{6}$/', $color)) {
+            $data['color'] = $color;
+        }
+        \App\Core\Database::update('circles', $data, 'id = ?', ['i' => $id]);
+        \App\Core\Session::flash('success', '圈子资料已更新');
+        \redirect('circle/' . $id);
     }
 
     public function join(int $id): void

@@ -86,6 +86,226 @@
   function confirmBox(msg) { return window.confirm(msg || cbT('确定执行此操作？')); }
   window.CB.confirm = confirmBox;
 
+  /* ---------- 内置弹窗（替代 alert / confirm / prompt） ---------- */
+  function modalParts() {
+    var mask = document.getElementById('cb-modal');
+    if (!mask) return null;
+    return {
+      mask: mask,
+      title: mask.querySelector('#cb-modal-title'),
+      body: mask.querySelector('#cb-modal-body'),
+      actions: mask.querySelector('#cb-modal-actions')
+    };
+  }
+  function btn(label, cls) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cb-btn' + (cls ? ' ' + cls : '');
+    b.textContent = label;
+    return b;
+  }
+  function cbAlert(msg, cb) {
+    var p = modalParts();
+    if (!p) { window.alert(msg); if (cb) cb(); return; }
+    p.title.textContent = '';
+    p.title.style.display = 'none';
+    p.body.innerHTML = String(msg == null ? '' : msg);
+    p.actions.innerHTML = '';
+    var ok = btn(cbT('确定'), 'primary');
+    ok.addEventListener('click', function () { p.mask.hidden = true; if (cb) cb(); });
+    p.actions.appendChild(ok);
+    p.mask.hidden = false;
+    ok.focus();
+  }
+  function cbConfirm(msg, cb) {
+    var p = modalParts();
+    if (!p) { if (window.confirm(msg)) cb(); return; }
+    p.title.textContent = '';
+    p.title.style.display = 'none';
+    p.body.innerHTML = String(msg == null ? '' : msg);
+    p.actions.innerHTML = '';
+    var cancel = btn(cbT('取消'));
+    var ok = btn(cbT('确定'), 'primary');
+    cancel.addEventListener('click', function () { p.mask.hidden = true; });
+    ok.addEventListener('click', function () { p.mask.hidden = true; cb(); });
+    p.actions.appendChild(cancel);
+    p.actions.appendChild(ok);
+    p.mask.hidden = false;
+    ok.focus();
+  }
+  function cbPrompt(msg, cb, dft) {
+    var p = modalParts();
+    if (!p) { var v = window.prompt(msg, dft || ''); if (v !== null) cb(v); return; }
+    p.title.style.display = 'none';
+    p.body.innerHTML = '';
+    var lab = document.createElement('div');
+    lab.textContent = msg || '';
+    var input = document.createElement('input');
+    input.className = 'cb-modal-input';
+    input.value = dft || '';
+    p.body.appendChild(lab);
+    p.body.appendChild(input);
+    p.actions.innerHTML = '';
+    var cancel = btn(cbT('取消'));
+    var ok = btn(cbT('确定'), 'primary');
+    cancel.addEventListener('click', function () { p.mask.hidden = true; });
+    ok.addEventListener('click', function () { p.mask.hidden = true; cb(input.value); });
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); ok.click(); } });
+    p.actions.appendChild(cancel);
+    p.actions.appendChild(ok);
+    p.mask.hidden = false;
+    input.focus();
+  }
+
+  /* ---------- 图片选择器：4:3 预览框 + 上传 / 附件库 / 链接 ---------- */
+  document.addEventListener('click', function (e) {
+    var trig = e.target.closest('[data-imgpick]');
+    if (!trig) {
+      document.querySelectorAll('.cb-imgpick-pop.open').forEach(function (n) { n.classList.remove('open'); });
+      return;
+    }
+    e.preventDefault();
+    var wrap = trig.closest('.cb-imgpick');
+    if (!wrap) return;
+    var pop = wrap.querySelector('.cb-imgpick-pop');
+    if (!pop) return;
+    var willOpen = !pop.classList.contains('open');
+    document.querySelectorAll('.cb-imgpick-pop.open').forEach(function (n) { n.classList.remove('open'); });
+    if (willOpen) { pop.classList.add('open'); }
+  });
+  function imgpickSet(wrap, url) {
+    var input = wrap.querySelector('input[type="text"], input[type="hidden"]');
+    if (input) { input.value = url || ''; }
+    var img = wrap.querySelector('.cb-imgpick-img');
+    var plus = wrap.querySelector('.cb-imgpick-plus');
+    var dots = wrap.querySelector('[data-imgpick-more]');
+    var clear = wrap.querySelector('[data-imgpick-act="clear"]');
+    if (clear) {
+      var html = clear.outerHTML;
+      if (url) {
+        if (!wrap.querySelector('[data-imgpick-act="clear"]')) {
+          wrap.querySelector('.cb-imgpick-pop').insertAdjacentHTML('beforeend', html);
+        }
+      } else if (clear) {
+        clear.remove();
+      }
+    }
+    if (url) {
+      if (img) { img.src = url; img.hidden = false; }
+      if (plus) { plus.hidden = true; }
+      if (dots) { dots.hidden = false; }
+    } else {
+      if (img) { img.removeAttribute('src'); img.hidden = true; }
+      if (plus) { plus.hidden = false; }
+      if (dots) { dots.hidden = true; }
+    }
+    wrap.classList.toggle('has-image', !!url);
+  }
+  window.CB.imgpickSet = imgpickSet;
+  document.addEventListener('click', function (e) {
+    var item = e.target.closest('[data-imgpick-act]');
+    if (!item) return;
+    e.preventDefault();
+    var wrap = item.closest('.cb-imgpick');
+    if (!wrap) return;
+    var act = item.getAttribute('data-imgpick-act');
+    wrap.querySelectorAll('.cb-imgpick-pop').forEach(function (n) { n.classList.remove('open'); });
+    if (act === 'upload' || act === 'library') {
+      var file = wrap.querySelector('.cb-imgpick-file');
+      if (file) {
+        file.dataset.mode = act;
+        file.click();
+      }
+    } else if (act === 'link') {
+      cbPrompt(cbT('图片地址'), function (v) {
+        v = (v || '').trim();
+        if (v) { imgpickSet(wrap, v); }
+      }, '');
+    } else if (act === 'clear') {
+      imgpickSet(wrap, '');
+    }
+  });
+  document.addEventListener('change', function (e) {
+    var file = e.target.closest('.cb-imgpick-file');
+    if (!file || !file.files || !file.files[0]) return;
+    var wrap = file.closest('.cb-imgpick');
+    var f = file.files[0];
+    if (f.type && f.type.indexOf('image/') !== 0) { cbAlert(cbT('请选择图片文件')); return; }
+    var data = new FormData();
+    data.append('file', f);
+    data.append('_csrf', window.CB_CSRF || '');
+    data.append('space', 'shared');
+    fetch(PAGE + 'user/attachments/upload', { method: 'POST', body: data, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        file.value = '';
+        if (!res || !res.ok) { cbAlert((res && res.msg) || cbT('上传失败')); return; }
+        imgpickSet(wrap, res.data && res.data.url ? res.data.url : '');
+      })
+      .catch(function () { file.value = ''; cbAlert(cbT('上传失败')); });
+  });
+
+  /* ---------- 通用删除确认：[data-confirm] ---------- */
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-confirm]');
+    if (!el) return;
+    if (el.dataset.cbOk === '1') { delete el.dataset.cbOk; return; }
+    e.preventDefault();
+    e.stopPropagation();
+    cbConfirm(el.getAttribute('data-confirm'), function () {
+      el.dataset.cbOk = '1';
+      var form = el.closest('form');
+      if (form) { form.submit(); } else { el.click(); }
+      delete el.dataset.cbOk;
+    });
+  }, true);
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form || !form.hasAttribute('data-confirm')) return;
+    if (form.dataset.cbOk === '1') { delete form.dataset.cbOk; return; }
+    e.preventDefault();
+    cbConfirm(form.getAttribute('data-confirm'), function () {
+      form.dataset.cbOk = '1';
+      form.submit();
+    });
+  }, true);
+  function cbModal(title, bodyHtml, buttons) {
+    var p = modalParts();
+    if (!p) return null;
+    p.title.textContent = title || '';
+    p.title.style.display = title ? '' : 'none';
+    p.body.innerHTML = bodyHtml || '';
+    p.actions.innerHTML = '';
+    var close = function () { p.mask.hidden = true; };
+    (buttons || [{ label: cbT('确定'), primary: true }]).forEach(function (b) {
+      var el = btn(b.label || cbT('确定'), b.primary ? 'primary' : (b.className || ''));
+      if (b.danger) { el.classList.add('danger'); }
+      el.addEventListener('click', function () {
+        if (typeof b.onClick === 'function') { b.onClick(close); } else { close(); }
+      });
+      p.actions.appendChild(el);
+    });
+    p.mask.hidden = false;
+    return { close: close, box: p.box || p.mask };
+  }
+  window.CB.modal = cbModal;
+  window.CB.alert = cbAlert;
+  window.CB.confirmBox = cbConfirm;
+  window.CB.prompt = cbPrompt;
+  window.cbAlert = cbAlert;
+  window.cbConfirm = cbConfirm;
+  window.cbPrompt = cbPrompt;
+  document.addEventListener('click', function (e) {
+    var mask = e.target.closest('#cb-modal');
+    if (mask && e.target === mask) { mask.hidden = true; }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var mask = document.getElementById('cb-modal');
+    if (mask && !mask.hidden) { mask.hidden = true; }
+    document.querySelectorAll('.cb-menu-pop.open, .cb-imgpick-pop.open').forEach(function (n) { n.classList.remove('open'); });
+  });
+
   /* ---------- 点赞 ---------- */
   document.addEventListener('click', function (e) {
     var btn = e.target.closest('[data-like]');
@@ -733,7 +953,7 @@
         ta.style.opacity = '0';
         document.body.appendChild(ta);
         ta.select();
-        try { document.execCommand('copy'); cb(); } catch (e) { prompt(cbT('请手动复制：'), t); }
+        try { document.execCommand('copy'); cb(); } catch (e) { (window.cbPrompt || window.prompt)(cbT('请手动复制：'), function (v) {}, t); }
         document.body.removeChild(ta);
       }
     });
@@ -1132,7 +1352,7 @@
     fetch((window.CB_API_BASE || '') + 'thread/' + encodeURIComponent(id) + '/quick-options', {
       headers: { 'X-Requested-With': 'XMLHttpRequest' }
     }).then(function (r) { return r.json(); }).then(function (res) {
-      if (res.ok === false) { alert(res.msg || '加载失败'); closeQuick(); return; }
+      if (res.ok === false) { (window.cbAlert || window.alert)(res.msg || '加载失败'); closeQuick(); return; }
       select.innerHTML = '';
       (res.forums || []).forEach(function (f) {
         var opt = document.createElement('option');
@@ -1142,16 +1362,16 @@
       });
       select.value = String(res.forum_id || '');
       tags.value = res.tags_text || '';
-    }).catch(function () { alert('网络异常'); closeQuick(); });
+    }).catch(function () { (window.cbAlert || window.alert)('网络异常'); closeQuick(); });
   }
   function submitQuick(data) {
     fetch((window.CB_API_BASE || '') + 'thread/' + encodeURIComponent(quickState.id) + '/quick', {
       method: 'POST', body: data,
       headers: { 'X-Requested-With': 'XMLHttpRequest' }
     }).then(function (r) { return r.json(); }).then(function (res) {
-      if (!res.ok) { alert(res.msg || '操作失败'); return; }
+      if (!res.ok) { (window.cbAlert || window.alert)(res.msg || '操作失败'); return; }
       location.reload();
-    }).catch(function () { alert('网络异常'); });
+    }).catch(function () { (window.cbAlert || window.alert)('网络异常'); });
   }
   quickModal.querySelectorAll('[data-quick-close]').forEach(function (b) { b.addEventListener('click', closeQuick); });
   quickModal.querySelector('[data-quick-ok]').addEventListener('click', function () {
@@ -1185,7 +1405,12 @@
         var color = btn.closest('.cb-thread-menu').querySelector('[data-thread-color]');
         data.append('title_color', color ? color.value : '');
       } else if (action === 'hide') {
-        if (!confirm('确定隐藏该主题？隐藏后前台不再显示，但不会删除。')) return;
+        (window.cbConfirm || window.confirm)('确定隐藏该主题？隐藏后前台不再显示，但不会删除。', function () {
+          btn.classList.add('hide');
+          request(API + 'api/thread/hide', { id: btn.dataset.id }).then(function (res) {
+            if (!res.ok) { toast(res.msg || '操作失败', 'error'); btn.classList.remove('hide'); }
+          });
+        });
       }
       submitQuick(data);
     });

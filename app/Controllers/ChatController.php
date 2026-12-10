@@ -81,6 +81,8 @@ class ChatController extends BaseController
             'group' => $group,
             'group_messages' => ChatGroup::messages($id, 0, 100),
             'group_members' => ChatGroup::members($id),
+            'is_owner' => (int)$group['owner_id'] === $uid,
+            'pending_requests' => (int)$group['owner_id'] === $uid ? ChatGroup::pendingCount($id) : 0,
             'nearby' => Lan::nearby($uid, $ip),
             'open_groups' => Lan::openGroups($uid),
             'my_ip' => $ip,
@@ -185,10 +187,18 @@ class ChatController extends BaseController
         if (!(int)$group['is_open']) {
             $this->fail('该群未公开，无法直接加入');
         }
-        if (!ChatGroup::addMember($id, $uid)) {
-            $this->fail('加入失败');
+        if (!ChatGroup::request($id, $uid)) {
+            $this->fail('申请失败');
         }
-        $this->success(['id' => $id, 'url' => url('chat/group/' . $id)], '已加入群聊');
+        \App\Models\Notification::send(
+            (int)$group['owner_id'],
+            'group',
+            '群申请',
+            (string)(\App\Core\Auth::user()['nickname'] ?? '') . ' 申请加入群聊「' . (string)$group['name'] . '」',
+            url('chat/group/' . $id),
+            $uid
+        );
+        $this->success(['pending' => 1], '已提交申请，等待群主同意');
     }
 
     public function leaveGroup(int $id): void
@@ -223,6 +233,41 @@ class ChatController extends BaseController
     /**
      * 切换「允许附近的人发现我」
      */
+    /** 群主处理加入申请 */
+    public function handleRequest(int $id): void
+    {
+        $this->requireLogin();
+        $uid = $this->userId();
+        $approve = Request::post('approve', '1') === '1';
+        if (!ChatGroup::handleRequest($id, $approve, $uid)) {
+            $this->fail('操作失败或没有权限');
+        }
+        $this->success([], $approve ? '已通过申请' : '已拒绝申请');
+    }
+
+    /** 群主查看待处理申请 */
+    public function requests(int $id): void
+    {
+        $this->requireLogin();
+        $uid = $this->userId();
+        $group = ChatGroup::find($id);
+        if (!$group || (int)$group['owner_id'] !== $uid) {
+            $this->fail('只有群主可以查看申请');
+        }
+        $rows = ChatGroup::pendingRequests($id);
+        $list = [];
+        foreach ($rows as $r) {
+            $list[] = [
+                'id' => (int)$r['id'],
+                'user_id' => (int)$r['user_id'],
+                'username' => (string)($r['nickname'] ?: $r['username']),
+                'url' => url('user/' . (int)$r['user_id']),
+                'time' => (string)$r['created_at'],
+            ];
+        }
+        $this->success($list);
+    }
+
     public function toggleDiscover(): void
     {
         $this->requireLogin();

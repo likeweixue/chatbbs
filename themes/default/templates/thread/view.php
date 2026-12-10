@@ -99,7 +99,7 @@ $show_toc = true;
             <button type="button" class="cb-btn sm" data-reply-to="<?= (int)$p['id'] ?>"><?= L('回复') ?></button>
             <?php if ($canManage || ($current_user['id'] ?? 0) === (int)$p['user_id']): ?>
               <form method="post" action="<?= h(url('post/' . $p['id'] . '/delete')) ?>" style="display:inline"
-                    onsubmit="return confirm('确定删除这条回复？')">
+                    data-confirm="确定删除这条回复？">
                 <?= csrf_field() ?>
                 <button type="submit" class="cb-btn sm"><?= L('删除') ?></button>
               </form>
@@ -228,7 +228,7 @@ $show_toc = true;
       <?php if ($isOwner || $canManage): ?>
         <a class="cb-btn" href="<?= h(url('thread/' . $thread['id'] . '/edit')) ?>"><?= cb_icon('edit') ?> <?= L('编辑') ?></a>
         <form method="post" action="<?= h(url('thread/' . (int)$thread['id'] . '/delete')) ?>" style="display:inline"
-              onsubmit="return confirm('确定删除该主题？删除后不可恢复。')">
+              data-confirm="确定删除该主题？删除后不可恢复。">
           <?= csrf_field() ?>
           <button type="submit" class="cb-btn" title="<?= L('删除主题') ?>"><?= cb_icon('trash') ?> <?= L('删除') ?></button>
         </form>

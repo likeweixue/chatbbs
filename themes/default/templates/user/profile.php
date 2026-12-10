@@ -135,7 +135,7 @@ $medals = $medals ?? [];
                 <?php if ($current_user && ($is_self || is_admin() || (int)$g['user_id'] === (int)$current_user['id'])): ?>
                   <form method="post" action="<?= h(url('user/guestbook/' . (int)$g['id'] . '/delete')) ?>" style="display:inline;margin-left:auto">
                     <?= csrf_field() ?>
-                    <button type="submit" class="cb-link-danger" onclick="return confirm('确定删除这条留言？')"><?= L('删除') ?></button>
+                    <button type="submit" class="cb-link-danger" data-confirm="确定删除这条留言？"><?= L('删除') ?></button>
                   </form>
                 <?php endif; ?>
               </div>

@@ -587,5 +587,13 @@ $needEditor = !empty($load_editor) || str_contains((string)($content ?? ''), 'da
 <?php if ($currentUser): ?><?php cb_icon_preload(['bell', 'thumbs-up', 'comment', 'reply', 'mail', 'shield', 'star', 'calendar', 'user']); ?><?php endif; ?>
 <!-- 图标 sprite：按需输出本页用到的 symbol（放在最后，此时所有图标已登记） -->
 <?= cb_sprite() ?>
+
+<div class="cb-modal-mask" id="cb-modal" hidden>
+  <div class="cb-modal-box" role="dialog" aria-modal="true">
+    <div class="cb-modal-title" id="cb-modal-title"></div>
+    <div class="cb-modal-body" id="cb-modal-body"></div>
+    <div class="cb-modal-actions" id="cb-modal-actions"></div>
+  </div>
+</div>
 </body>
 </html>

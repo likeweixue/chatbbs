@@ -53,7 +53,7 @@
               <button class="cb-btn sm" type="button" data-copy-url="<?= h($copyUrl) ?>"><?= L('复制链接') ?></button>
               <form method="post" action="<?= h(url('user/attachments/' . $a['id'] . '/delete')) ?>" style="display:inline">
                 <?= csrf_field() ?>
-                <button class="cb-btn sm" type="submit" onclick="return confirm('确定删除？')"><?= L('删除') ?></button>
+                <button class="cb-btn sm" type="submit" data-confirm="确定删除？"><?= L('删除') ?></button>
               </form>
             </div>
           </div>

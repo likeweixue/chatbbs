@@ -438,6 +438,33 @@ if (!function_exists('forum_icon_html')) {
     }
 }
 
+if (!function_exists('imgpick_field')) {
+    /**
+     * 图片选择框：4:3 预览框，点击后弹出「上传 / 附件库 / 链接」；已有图片时右上角显示操作按钮
+     */
+    function imgpick_field(string $name, string $value = '', array $opt = []): string
+    {
+        $value = trim($value);
+        $isImg = $value !== '' && preg_match('#^(https?://|/|data:image/)#i', $value);
+        $align = (string)($opt['align'] ?? 'left');
+        $html = '<div class="cb-imgpick' . ($isImg ? ' has-image' : '') . '">'
+            . '<input type="hidden" name="' . h($name) . '" value="' . h($value) . '">'
+            . '<div class="cb-imgpick-box" data-imgpick>'
+            . '<img class="cb-imgpick-img" src="' . ($isImg ? h($value) : '') . '"' . ($isImg ? '' : ' hidden') . ' alt="">'
+            . '<span class="cb-imgpick-plus"' . ($isImg ? ' hidden' : '') . '>+</span>'
+            . '<button class="cb-imgpick-more" type="button" data-imgpick-more' . ($isImg ? '' : ' hidden') . '>⋯</button>'
+            . '</div>'
+            . '<input class="cb-imgpick-file" type="file" accept="image/*">'
+            . '<div class="cb-imgpick-pop' . ($align === 'right' ? ' align-right' : '') . '">'
+            . '<button type="button" data-imgpick-act="upload">' . L('上传') . '</button>'
+            . '<button type="button" data-imgpick-act="library">' . L('附件库') . '</button>'
+            . '<button type="button" data-imgpick-act="link">' . L('链接') . '</button>'
+            . ($isImg ? '<button type="button" class="danger" data-imgpick-act="clear">' . L('删除') . '</button>' : '')
+            . '</div></div>';
+        return $html;
+    }
+}
+
 if (!function_exists('cb_editor_icons')) {
     /**
      * 编辑器 JS 运行时可能用到的图标清单（加载 editor.js 时预登记）

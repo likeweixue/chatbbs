@@ -13,7 +13,7 @@
       </div>
       <div class="cb-form-item">
         <label><?= L('图标') ?></label>
-        <input class="cb-input" type="text" name="icon" placeholder="图片地址或 emoji，可留空">
+        <?= imgpick_field('icon', '') ?>
       </div>
       <div class="cb-form-item">
         <label><?= L('主题色') ?></label>

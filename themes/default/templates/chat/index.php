@@ -132,6 +132,9 @@ $mySeg = (string)($my_segment ?? '');
             </div>
             <div class="cb-chat__head-actions">
               <button class="cb-btn sm" type="button" data-act="members"><?= L('成员') ?></button>
+              <?php if (!empty($is_owner)): ?>
+                <button class="cb-btn sm" type="button" data-act="requests"><?= L('申请') ?><?php if (!empty($pending_requests)): ?> <span class="cb-badge"><?= (int)$pending_requests ?></span><?php endif; ?></button>
+              <?php endif; ?>
               <button class="cb-btn sm" type="button" data-act="leave-group" data-id="<?= (int)$currentGroup['id'] ?>"><?= L('退出群聊') ?></button>
             </div>
           </div>
@@ -314,12 +317,12 @@ $mySeg = (string)($my_segment ?? '');
         })
           .then(function (r) { return r.json(); })
           .then(function (res) {
-            if (!res || !res.ok) { alert((res && res.msg) || '发送失败'); return; }
+            if (!res || !res.ok) { (window.cbAlert || window.alert)((res && res.msg) || '发送失败'); return; }
             input.value = '';
             input.focus();
             poll();
           })
-          .catch(function () { alert('网络异常，请重试'); });
+          .catch(function () { (window.cbAlert || window.alert)('网络异常，请重试'); });
       });
       if (input) {
         input.addEventListener('keydown', function (e) {
@@ -332,7 +335,37 @@ $mySeg = (string)($my_segment ?? '');
     }
 
     /* ---- 建群 ---- */
+    function pushCreate(body) {
+      fetch('<?= h(url('chat/create')) ?>', {
+        method: 'POST', body: body, credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (!res || !res.ok) { (window.cbAlert || window.alert)((res && res.msg) || '创建失败'); return; }
+          location.href = (res.data && res.data.url) || '<?= h(url('chat')) ?>';
+        })
+        .catch(function () { (window.cbAlert || window.alert)('网络异常'); });
+    }
     function createGroup() {
+      if (!window.CB || !CB.modal) { legacyCreate(); return; }
+      CB.modal('<?= L('创建群聊') ?>', '<form id="cb-cg-form">'
+        + '<input class="cb-modal-input" name="name" placeholder="<?= L('群名称（最多 60 字）') ?>" maxlength="60" required>'
+        + '<input class="cb-modal-input" name="notice" placeholder="<?= L('群公告（可留空）') ?>" maxlength="255">'
+        + '<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" name="is_open" value="1" checked> <?= L('公开群（可在「可加入的公开群」申请加入）') ?></label>'
+        + '</form>', [{label: '取消'}, {label: '创建', primary: true, onClick: function (close) {
+          var f = document.getElementById('cb-cg-form');
+          if (!f.name.value.trim()) { (window.cbAlert || window.alert)('请填写群名称'); return; }
+          var body = new FormData();
+          body.append('name', f.name.value.trim());
+          body.append('notice', f.notice.value.trim());
+          if (f.is_open.checked) { body.append('is_open', '1'); }
+          body.append('_csrf', CB_CSRF);
+          close();
+          pushCreate(body);
+        }}]);
+    }
+    function legacyCreate() {
       var name = prompt('群名称（最多 60 字）');
       if (!name) return;
       var notice = prompt('群公告（可留空）', '') || '';
@@ -342,15 +375,7 @@ $mySeg = (string)($my_segment ?? '');
       body.append('notice', notice);
       if (open) { body.append('is_open', '1'); }
       body.append('_csrf', (document.querySelector('input[name="_csrf"]') || {}).value || '');
-      fetch('<?= h(url('chat/create')) ?>', {
-        method: 'POST', body: body, credentials: 'same-origin',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' }
-      })
-        .then(function (r) { return r.json(); })
-        .then(function (res) {
-          if (!res || !res.ok) { alert((res && res.msg) || '创建失败'); return; }
-          location.href = (res.data && res.data.url) || '<?= h(url('chat')) ?>';
-        });
+      pushCreate(body);
     }
     var cg = document.getElementById('btn-create-group');
     if (cg) { cg.addEventListener('click', createGroup); }
@@ -369,7 +394,7 @@ $mySeg = (string)($my_segment ?? '');
         fetch(u, { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
           .then(function (r) { return r.json(); })
           .then(function (res) {
-            if (!res || !res.ok) { alert((res && res.msg) || '操作失败'); return; }
+            if (!res || !res.ok) { (window.cbAlert || window.alert)((res && res.msg) || '操作失败'); return; }
             if (res.data && res.data.url) { location.href = res.data.url; } else { location.reload(); }
           });
       }
@@ -377,11 +402,52 @@ $mySeg = (string)($my_segment ?? '');
       if (act === 'create-group') { createGroup(); }
       else if (act === 'join-group') { post('<?= h(url('chat/join/')) ?>' + gid); }
       else if (act === 'leave-group') {
-        if (confirm('确定退出该群？')) { post('<?= h(url('chat/leave/')) ?>' + gid); }
+        (window.cbConfirm || window.confirm)('确定退出该群？', function () { post('<?= h(url('chat/leave/')) ?>' + gid); });
       } else if (act === 'members') {
-        var names = <?= json_encode(array_map(static fn($m) => ($m['nickname'] ?: $m['username']) . ((int)$m['role'] === 2 ? L('（群主）') : ((int)$m['role'] === 1 ? L('（管理员）') : '')), $group_members ?? []), JSON_UNESCAPED_UNICODE) ?>;
-        alert(names.length ? names.join('\n') : '暂无成员');
+        var list = <?= json_encode(array_map(static fn($m) => [
+            'name' => ($m['nickname'] ?: $m['username']),
+            'url' => url('user/' . (int)$m['user_id']),
+            'role' => (int)$m['role'] === 2 ? L('群主') : ((int)$m['role'] === 1 ? L('管理员') : ''),
+        ], $group_members ?? []), JSON_UNESCAPED_UNICODE) ?>;
+        var html = list.length
+          ? '<div class="cb-member-list">' + list.map(function (m) {
+              return '<a class="cb-member-item" href="' + m.url + '">' + m.name + (m.role ? ' <span class="text-xs text-muted">' + m.role + '</span>' : '') + '</a>';
+            }).join('') + '</div>'
+          : '<div class="cb-empty" style="padding:16px">暂无成员</div>';
+        (window.CB && CB.modal) ? CB.modal('<?= L('群成员') ?>', html, [{ label: '<?= L('关闭') ?>', primary: true }]) : (window.cbAlert || window.alert)(html);
+      } else if (act === 'requests') {
+        fetch('<?= h(url('api/chat/requests/')) ?>' + gid, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+          .then(function (r) { return r.json(); })
+          .then(function (res) {
+            var rows = (res && res.data) || [];
+            if (!rows.length) { (window.cbAlert || window.alert)('暂无待处理的申请'); return; }
+            var html = '<div class="cb-member-list">' + rows.map(function (m) {
+              return '<div class="cb-member-item" data-req="' + m.id + '"><a href="' + m.url + '">' + m.username + '</a>'
+                + '<span class="cb-req-actions"><button class="cb-btn sm primary" data-req-act="1">通过</button>'
+                + '<button class="cb-btn sm" data-req-act="0">拒绝</button></span></div>';
+            }).join('') + '</div>';
+            if (window.CB && CB.modal) { CB.modal('<?= L('入群申请') ?>', html, [{ label: '<?= L('关闭') ?>', primary: true }]); }
+            else { (window.cbAlert || window.alert)(html); }
+          });
       }
+    });
+
+    /* ---- 处理入群申请 ---- */
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-req-act]');
+      if (!b) return;
+      var row = b.closest('[data-req]');
+      if (!row) return;
+      var rid = row.getAttribute('data-req');
+      var body = new FormData();
+      body.append('_csrf', (document.querySelector('input[name="_csrf"]') || {}).value || '');
+      body.append('approve', b.getAttribute('data-req-act'));
+      fetch('<?= h(url('chat/request/')) ?>' + rid, { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          if (!res || !res.ok) { (window.cbAlert || window.alert)((res && res.msg) || '操作失败'); return; }
+          row.remove();
+        });
     });
 
     /* ---- 附近的人开关 ---- */
@@ -395,7 +461,7 @@ $mySeg = (string)($my_segment ?? '');
           method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' }
         })
           .then(function (r) { return r.json(); })
-          .then(function (res) { if (res && res.msg) { alert(res.msg); } });
+          .then(function (res) { if (res && res.msg) { (window.cbAlert || window.alert)(res.msg); } });
       });
     }
   })();

@@ -1810,7 +1810,7 @@
       var f = file.files && file.files[0];
       if (!f) return;
       self.upload(f, null, false, function (d) {
-        if (!d || !d.is_image) { alert(cbT('请选择图片文件')); return; }
+        if (!d || !d.is_image) { (window.cbAlert || window.alert)(cbT('请选择图片文件')); return; }
         self.insertImageFromPlaceholder(ph, d.url, d.name, d.id);
       });
     });
@@ -1831,7 +1831,7 @@
     function insertLink() {
       if (!linkBox) return;
       var url = (linkBox.value || '').trim();
-      if (!/^(https?:\/\/|\/)/i.test(url)) { alert(cbT('请输入有效的图片链接')); return; }
+      if (!/^(https?:\/\/|\/)/i.test(url)) { (window.cbAlert || window.alert)(cbT('请输入有效的图片链接')); return; }
       self.insertImageFromPlaceholder(ph, url, '', 0);
     }
     if (linkBox) {
@@ -1933,8 +1933,14 @@
         } else if (act === 'library') {
           self.pickLibrary(function (url) { self.setImageSrc(img, url); });
         } else if (act === 'link') {
-          var url = prompt(cbT('输入新的图片链接'));
-          if (url && /^(https?:\/\/|\/)/i.test(url.trim())) { self.setImageSrc(img, url.trim()); }
+          function applyNewUrl(url) {
+            if (url && /^(https?:\/\/|\/)/i.test(url.trim())) { self.setImageSrc(img, url.trim()); }
+          }
+          if (window.cbPrompt) {
+            window.cbPrompt(cbT('输入新的图片链接'), applyNewUrl);
+          } else {
+            applyNewUrl(prompt(cbT('输入新的图片链接')));
+          }
         }
       });
     });
@@ -2155,13 +2161,13 @@
     }).then(function (r) { return r.json(); }).then(function (res) {
       tip.remove();
       if (!res || !res.ok) {
-        alert((res && res.msg) || cbT('上传失败'));
+        (window.cbAlert || window.alert)((res && res.msg) || cbT('上传失败'));
         return;
       }
       var d = res.data || {};
       var size = fileSize(d.size);
       if (typeof onDone === 'function') {
-        if (!d.is_image) { alert(cbT('请选择图片文件')); return; }
+        if (!d.is_image) { (window.cbAlert || window.alert)(cbT('请选择图片文件')); return; }
         onDone(d);
         return;
       }
@@ -2192,7 +2198,7 @@
             + '📎 ' + esc(d.name || cbT('附件')) + (size ? '（' + size + '）' : '') + '</a></p>');
         }
       }
-    }).catch(function () { tip.remove(); alert(cbT('上传失败')); });
+    }).catch(function () { tip.remove(); (window.cbAlert || window.alert)(cbT('上传失败')); });
   };
 
   /* ---------------- 自动初始化 ---------------- */
