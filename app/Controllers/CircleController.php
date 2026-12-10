@@ -222,15 +222,17 @@ class CircleController extends BaseController
             $this->back('请先加入圈子再发帖');
         }
         $title = trim((string)Request::post('title', ''));
-        $body = trim((string)Request::post('content', ''));
+        $raw = trim((string)Request::post('content', ''));
         if (mb_strlen($title) < 2 || mb_strlen($title) > 100) {
             $this->back('标题长度需在 2 - 100 字之间');
         }
+        // 高级模式提交的是 HTML，简洁模式是纯文本，统一走内容处理（清洗 / 替换敏感词 / 提取纯文本）
+        [$html, $body] = \App\Services\Content::process($raw, 'rich');
+        $body = trim((string)$body);
         if (mb_strlen($body) < 2) {
             $this->back('内容太短了');
         }
         $status = (int)Settings::get('thread_audit', 0) ? 0 : 1;
-        $html = nl2br(h($body));
         $tid = Thread::create([
             'forum_id' => (int)$circle['forum_id'],
             'user_id' => $uid,
