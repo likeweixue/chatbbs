@@ -82,6 +82,21 @@ class CircleController extends BaseController
             'role' => 1,
             'joined_at' => date('Y-m-d H:i:s'),
         ]);
+        // 为圈子创建独立隐藏板块，圈内帖子只落在这里（否则 forum_id=0 会把全站帖子都列出来）
+        $forumId = \App\Models\Forum::create([
+            'parent_id' => 0,
+            'name' => mb_substr($name, 0, 80),
+            'slug' => 'circle-' . $slug,
+            'description' => '',
+            'icon' => '',
+            'color' => trim((string)Request::post('color', '#4D698E')) ?: '#4D698E',
+            'type' => 2,
+            'sort_order' => 999,
+            'visible' => 0,
+        ]);
+        if ($forumId > 0) {
+            Circle::update($id, ['forum_id' => (int)$forumId]);
+        }
         Circle::syncCount($id);
         \App\Core\Session::flash('success', $needAudit ? '圈子已提交，等待管理员审核' : '圈子已创建');
         \redirect('circle/' . $id);
@@ -104,12 +119,15 @@ class CircleController extends BaseController
         $uid = (int)($user['id'] ?? 0);
         $page = max(1, Request::int('page', 1));
         $perPage = max(5, (int)Settings::get('threads_per_page', 20));
-        $result = Thread::list([
-            'forum_id' => (int)$circle['forum_id'],
-            'page' => $page,
-            'per_page' => $perPage,
-            'order' => 'new',
-        ]);
+        $circleForumId = (int)($circle['forum_id'] ?? 0);
+        $result = $circleForumId > 0
+            ? Thread::list([
+                'forum_id' => $circleForumId,
+                'page' => $page,
+                'per_page' => $perPage,
+                'order' => 'new',
+            ])
+            : ['items' => [], 'total' => 0];
         $isMember = $uid > 0 && Circle::isMember($id, $uid);
         return $this->render('circle/view', [
             'title' => (string)$circle['name'],

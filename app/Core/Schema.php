@@ -79,6 +79,39 @@ class Schema
             Settings::set('migration_beta24_primary', 1);
         }
 
+        // RC45：为没有独立板块的圈子补建隐藏板块（修复圈子页显示全站帖子）
+        if ((int)Settings::get('migration_rc45_circle_forum', 0) !== 1) {
+            try {
+                $rows = Database::fetchAll(
+                    'SELECT id, name, slug, color FROM ' . Database::table('circles') . ' WHERE forum_id <= 0'
+                );
+                foreach ($rows as $c) {
+                    $slug = trim((string)$c['slug']);
+                    if ($slug === '') {
+                        $slug = 'c' . substr(md5((string)$c['id'] . (string)$c['name']), 0, 8);
+                    }
+                    $forum = \App\Models\Forum::findBySlug('circle-' . $slug);
+                    $forumId = $forum ? (int)$forum['id'] : (int)\App\Models\Forum::create([
+                        'parent_id' => 0,
+                        'name' => mb_substr((string)$c['name'], 0, 80),
+                        'slug' => 'circle-' . $slug,
+                        'description' => '',
+                        'icon' => '',
+                        'color' => (string)($c['color'] ?: '#4D698E'),
+                        'type' => 2,
+                        'sort_order' => 999,
+                        'visible' => 0,
+                    ]);
+                    if ($forumId > 0) {
+                        Database::update('circles', ['forum_id' => $forumId, 'slug' => $slug], 'id = ?', ['i' => (int)$c['id']]);
+                    }
+                }
+            } catch (\Throwable $e) {
+                Logger::error('RC45 圈子板块补建失败：' . $e->getMessage());
+            }
+            Settings::set('migration_rc45_circle_forum', 1);
+        }
+
         // RC35：经典皮肤升级为独立主题；原 theme_skin=classic 的站点自动切到 classic 主题
         if ((int)Settings::get('migration_rc35_classic_theme', 0) !== 1) {
             try {

@@ -2489,12 +2489,13 @@ html[data-theme="dark"] .cb-thread-list mark, html[data-theme="dark"] .cb-trow m
   border-radius: 0;
   scrollbar-width: thin;
 }
+/* 侧栏工具条：不再画分割线，避免和下方卡片标题线形成“双线” */
 .cb-island-sidebar__tools {
   position: sticky; top: 0; z-index: 2;
   display: flex; align-items: center; gap: 4px;
-  margin-bottom: 6px; padding: 0 4px 10px;
+  margin-bottom: 6px; padding: 0 4px 6px;
   background: var(--cb-island-bg, var(--color-surface));
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 0;
 }
 .cb-island-sidebar__title {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
