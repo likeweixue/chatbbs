@@ -21,7 +21,7 @@
       <h2 style="margin:0 0 4px"><?= h((string)$circle['name']) ?></h2>
       <div class="text-sm text-muted"><?= (int)$circle['member_count'] ?> <?= L('成员') ?></div>
       <?php if (trim((string)$circle['description']) !== ''): ?>
-        <p class="text-sm" style="margin:6px 0 0"><?= h((string)$circle['description']) ?></p>
+        <div class="text-sm cb-circle-desc" style="margin:6px 0 0"><?= str_contains((string)$circle['description'], '<') ? $circle['description'] : h((string)$circle['description']) ?></div>
       <?php endif; ?>
     </div>
     <div class="flex gap-8" style="display:flex;gap:8px">
@@ -57,9 +57,62 @@
         <input class="cb-input" type="text" name="name" maxlength="80" required value="<?= h((string)$circle['name']) ?>">
       </div>
       <div class="cb-form-item">
-        <label><?= L('简介') ?></label>
-        <textarea class="cb-input" name="description" rows="3"><?= h((string)$circle['description']) ?></textarea>
+        <div class="flex justify-between items-center" style="margin-bottom:6px">
+          <label style="margin:0"><?= L('简介') ?></label>
+          <a class="cb-btn sm" href="javascript:void(0)" id="btn-circle-mode"><?= L('高级编辑') ?></a>
+        </div>
+        <div id="circle-simple">
+          <?php
+          // 已有 HTML 简介时自动进入高级编辑
+          $descRaw = (string)$circle['description'];
+          $descIsHtml = preg_match('/<[a-z][\s\S]*>/i', $descRaw) === 1;
+          ?>
+          <textarea class="cb-input" name="description" id="circle_desc" rows="3"<?= $descIsHtml ? ' disabled' : '' ?>><?= h($descIsHtml ? strip_tags($descRaw) : $descRaw) ?></textarea>
+        </div>
+        <div id="circle-advanced" class="hide">
+          <div id="circle-editor" data-editor data-input="circle_desc_html" data-placeholder="<?= L('支持标题、加粗、颜色、链接、代码、图片…') ?>"></div>
+          <input type="hidden" name="description" id="circle_desc_html" value="<?= h((string)$circle['description']) ?>"<?= $descIsHtml ? '' : ' disabled' ?>>
+        </div>
       </div>
+      <script>
+        (function () {
+          var btn = document.getElementById('btn-circle-mode');
+          var simple = document.getElementById('circle-simple');
+          var adv = document.getElementById('circle-advanced');
+          var text = document.getElementById('circle_desc');
+          var html = document.getElementById('circle_desc_html');
+          if (!btn || !simple || !adv || !text || !html) return;
+          var advanced = <?= $descIsHtml ? 'true' : 'false' ?>;
+          function apply() {
+            simple.classList.toggle('hide', advanced);
+            adv.classList.toggle('hide', !advanced);
+            btn.textContent = advanced ? '<?= L('简洁编辑') ?>' : '<?= L('高级编辑') ?>';
+            if (advanced) {
+              if (!html.value && text.value) { html.value = text.value.replace(/</g, '&lt;').replace(/\n/g, '<br>'); }
+              html.disabled = false;
+              text.disabled = true;
+              text.removeAttribute('name');
+              var ed = document.getElementById('circle-editor');
+              if (ed && window.CBEditor && !ed.querySelector('.cb-editor')) {
+                var inst = new window.CBEditor(ed);
+                ed.__cbEditor = inst;
+                if (html.value) { inst.el.innerHTML = html.value; inst.sync(); }
+              } else if (window.CBEditor && window.CBEditor.el) {
+                window.CBEditor.el.innerHTML = html.value;
+                window.CBEditor.sync();
+              }
+            } else {
+              html.disabled = true;
+              text.disabled = false;
+              text.setAttribute('name', 'description');
+            }
+          }
+          btn.addEventListener('click', function () { advanced = !advanced; apply(); });
+          if (advanced) {
+            window.addEventListener('load', function () { apply(); });
+          }
+        })();
+      </script>
       <div class="cb-form-item">
         <label><?= L('图标') ?></label>
         <?= imgpick_field('icon', (string)$circle['icon']) ?>

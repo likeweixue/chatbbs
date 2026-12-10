@@ -164,7 +164,7 @@ class CircleController extends BaseController
         }
         $data = [
             'name' => mb_substr($name, 0, 80),
-            'description' => mb_substr(trim((string)Request::post('description', '')), 0, 500),
+            'description' => mb_substr(trim((string)Request::post('description', '')), 0, 5000),
             'icon' => mb_substr(trim((string)Request::post('icon', '')), 0, 500),
         ];
         $color = trim((string)Request::post('color', ''));
