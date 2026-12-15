@@ -157,6 +157,29 @@
     input.focus();
   }
 
+
+  /* ---------- 顶栏用户菜单（个人主页 / 退出登录） ---------- */
+  var userBtn = document.getElementById('btn-user-menu');
+  var userMenu = document.getElementById('menu-user');
+  if (userBtn && userMenu) {
+    userBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var open = userMenu.classList.toggle('show');
+      userBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    document.addEventListener('click', function (e) {
+      if (!userMenu.contains(e.target) && !userBtn.contains(e.target)) {
+        userMenu.classList.remove('show');
+        userBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        userMenu.classList.remove('show');
+        userBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
   /* ---------- 图片选择器：4:3 预览框 + 上传 / 附件库 / 链接 ---------- */
   document.addEventListener('click', function (e) {
     var trig = e.target.closest('[data-imgpick]');

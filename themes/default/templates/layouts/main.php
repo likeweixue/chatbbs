@@ -331,9 +331,16 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
             <?php if ($unreadMsg > 0): ?><span class="cb-badge"><?= (int)$unreadMsg ?></span><?php endif; ?>
           </a>
 
-          <a href="<?= h(url('user/' . $currentUser['id'])) ?>" title="<?= L('我的主页') ?>">
-            <img class="cb-avatar cb-avatar-sm" src="<?= h(avatar_url($currentUser)) ?>" alt="">
-          </a>
+          <div class="cb-dropdown cb-user-menu">
+            <button type="button" class="cb-icon-btn cb-user-menu__btn" id="btn-user-menu" title="<?= L('我的主页') ?>" aria-haspopup="true" aria-expanded="false">
+              <img class="cb-avatar cb-avatar-sm" src="<?= h(avatar_url($currentUser)) ?>" alt="">
+            </button>
+            <div class="cb-dropdown__menu cb-user-menu__panel" id="menu-user">
+              <div class="head"><span><?= h((string)($currentUser['nickname'] ?: $currentUser['username'])) ?></span></div>
+              <a class="cb-user-menu__item" href="<?= h(url('user/' . $currentUser['id'])) ?>"><?= L('个人主页') ?></a>
+              <a class="cb-user-menu__item cb-user-menu__logout" href="<?= h(url('logout')) ?>"><?= L('退出登录') ?></a>
+            </div>
+          </div>
         <?php else: ?>
           <a class="cb-btn sm" href="<?= h(url('login')) ?>"><?= L('登录') ?></a>
           <a class="cb-btn sm primary" href="<?= h(url('register')) ?>"><?= L('注册') ?></a>

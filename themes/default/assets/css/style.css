@@ -2847,3 +2847,11 @@ a.cb-circle-icon-more { display: flex; align-items: center; justify-content: cen
 .cb-member-item:last-child { border-bottom: 0; }
 .cb-member-item a { color: var(--color-primary); }
 .cb-req-actions { display: inline-flex; gap: 6px; }
+
+
+/* 顶栏用户菜单 */
+.cb-user-menu__panel { width: 170px; }
+.cb-user-menu__item { display: block; padding: 9px 14px; font-size: 13px; color: var(--color-text-sub); white-space: nowrap; }
+.cb-user-menu__item:hover { background: var(--color-surface-alt); color: var(--color-primary); }
+.cb-user-menu__logout { color: var(--color-danger); }
+.cb-user-menu__btn .cb-avatar { pointer-events: none; }

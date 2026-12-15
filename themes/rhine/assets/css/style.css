@@ -3510,3 +3510,11 @@ body.island-resizing .cb-island-resizer::before {
 .cb-nav-sub.open {
   visibility: visible; opacity: 1; transform: translateY(0); pointer-events: auto;
 }
+
+
+/* 顶栏用户菜单 */
+.cb-user-menu__panel { width: 170px; }
+.cb-user-menu__item { display: block; padding: 9px 14px; font-size: 13px; color: #333; white-space: nowrap; }
+.cb-user-menu__item:hover { background: #f0ead8; }
+.cb-user-menu__logout { color: #c62828; }
+.cb-user-menu__btn .cb-avatar { pointer-events: none; }
