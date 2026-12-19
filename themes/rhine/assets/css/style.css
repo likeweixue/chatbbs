@@ -3634,3 +3634,8 @@ body.island-resizing .cb-island-resizer::before {
   /* 通知页顶部额外给一个私信入口 */
   .cb-mobile-only.cb-btn { display: inline-flex; }
 }
+
+/* 移动端已有固定底栏，页脚不再显示 */
+@media (max-width: 860px) {
+  .cb-footer { display: none; }
+}
