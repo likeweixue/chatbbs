@@ -2,6 +2,15 @@
 
 > 本文件随源码一起发布，位于站点根目录 `CHANGELOG.md`，升级后可直接查看。
 
+## v1.0.0-RC50（2026-12-19）
+
+**安装向导表单改为 Flarum 风格**
+
+- 「设置数据库」「设置管理员」两页去掉独立的 label 标题，字段名直接放进输入框 placeholder，并保留 `aria-label` 便于无障碍访问。
+- 新增 `.FormControl` 输入框样式（无边框浅灰底、聚焦变白底 + 主色光环），视觉对齐 Flarum 的 `FormControl`。
+- 输入框统一补 `class="FormControl"`、`type`、`placeholder`、`aria-label`、`autocomplete`，首个字段加 `autofocus`；原有默认值、必填校验、`minlength/maxlength` 与提示文字（tip）全部保留。
+- 后端字段名与提交逻辑不变，仅调整表单结构；经服务器 `php -l` 与线上六步跳转闭环验证。
+
 ## v1.0.0-RC49（2026-12-19）
 
 **安装向导界面重做**

@@ -362,12 +362,21 @@ body.gateway-page{
 .steps li.done{color:#52c41a}
 .steps li.done .dot{border-color:#52c41a;background:#52c41a;color:#fff}
 .form-item{margin-bottom:16px}
-.form-item label{display:block;font-size:13px;color:var(--color-text-sub);margin-bottom:6px}
-.form-item .form-input input,.form-item .form-input select{
-  width:100%;height:40px;padding:0 12px;border:1px solid var(--color-border);border-radius:var(--rounded-lg);
-  font-size:14px;outline:none;transition:border-color .15s;background:#fff;color:var(--color-text);
+/* Flarum 风格 FormControl：无边框浅灰底，字段名直接放进 placeholder */
+.form-item .FormControl{
+  display:block;width:100%;height:46px;padding:0 14px;
+  font-size:14px;line-height:1.4;font-family:inherit;color:var(--color-text);
+  background:#edf0f5;border:0;border-radius:4px;
+  box-shadow:inset 0 1px 4px rgba(16,24,40,.08);
+  transition:background .15s,box-shadow .15s;
+  -webkit-appearance:none;appearance:none;outline:0;
 }
-.form-item .form-input input:focus{border-color:var(--color-primary)}
+.form-item .FormControl::placeholder{color:#9aa3b0;opacity:1}
+.form-item .FormControl:focus{
+  background:#fff;
+  box-shadow:0 0 0 3px rgba(77,105,142,.2),inset 0 1px 2px rgba(16,24,40,.04);
+}
+.form-item .FormControl:disabled{background:#edf0f5;cursor:not-allowed}
 .form-item .tip{font-size:12px;color:#a9aeb8;margin-top:4px}
 button,.btn{
   display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 20px;border:none;
@@ -472,19 +481,20 @@ switch ($step) {
         $v = fn($k, $d = '') => htmlspecialchars((string)($db[$k] ?? $d));
         $body = '<form method="post" action="index.php?step=4">
         <input type="hidden" name="act" value="db">
-        <div class="form-item"><label for="db_host">数据库服务器</label><div class="form-input">
-          <input id="db_host" name="db_host" value="' . $v('host', '127.0.0.1') . '" required>
-        </div><div class="tip">一般为 localhost / 127.0.0.1</div></div>
-        <div class="form-item"><label for="db_port">数据库端口</label><div class="form-input">
-          <input id="db_port" name="db_port" value="' . $v('port', '3306') . '" required></div></div>
-        <div class="form-item"><label for="db_name">数据库名</label><div class="form-input">
-          <input id="db_name" name="db_name" value="' . $v('database', 'chatbbs') . '" required></div><div class="tip">不存在时会自动创建</div></div>
-        <div class="form-item"><label for="db_user">数据库用户名</label><div class="form-input">
-          <input id="db_user" name="db_user" value="' . $v('username', 'root') . '" required></div></div>
-        <div class="form-item"><label for="db_pass">数据库密码</label><div class="form-input">
-          <input id="db_pass" name="db_pass" type="password" value="' . $v('password') . '"></div></div>
-        <div class="form-item"><label for="db_prefix">数据表前缀</label><div class="form-input">
-          <input id="db_prefix" name="db_prefix" value="' . $v('prefix', 'cb_') . '"></div></div>
+        <div class="form-item">
+          <input class="FormControl" id="db_host" name="db_host" type="text" placeholder="数据库服务器" aria-label="数据库服务器" autocomplete="off" required autofocus value="' . $v('host', '127.0.0.1') . '">
+          <div class="tip">一般为 localhost / 127.0.0.1</div></div>
+        <div class="form-item">
+          <input class="FormControl" id="db_port" name="db_port" type="text" placeholder="数据库端口" aria-label="数据库端口" autocomplete="off" required value="' . $v('port', '3306') . '"></div>
+        <div class="form-item">
+          <input class="FormControl" id="db_name" name="db_name" type="text" placeholder="数据库名" aria-label="数据库名" autocomplete="off" required value="' . $v('database', 'chatbbs') . '">
+          <div class="tip">不存在时会自动创建</div></div>
+        <div class="form-item">
+          <input class="FormControl" id="db_user" name="db_user" type="text" placeholder="数据库用户名" aria-label="数据库用户名" autocomplete="off" required value="' . $v('username', 'root') . '"></div>
+        <div class="form-item">
+          <input class="FormControl" id="db_pass" name="db_pass" type="password" placeholder="数据库密码" aria-label="数据库密码" autocomplete="off" value="' . $v('password') . '"></div>
+        <div class="form-item">
+          <input class="FormControl" id="db_prefix" name="db_prefix" type="text" placeholder="数据表前缀" aria-label="数据表前缀" autocomplete="off" value="' . $v('prefix', 'cb_') . '"></div>
         <div class="actions"><a class="btn plain" href="index.php?step=3">上一步</a><button type="submit">测试并继续</button></div>
         </form>';
         render_install_page('设置数据库', $body, 4, $errors);
@@ -493,18 +503,18 @@ switch ($step) {
     case 5:
         $body = '<form method="post" action="index.php?step=5">
         <input type="hidden" name="act" value="admin">
-        <div class="form-item"><label for="site_name">站点名称</label><div class="form-input">
-          <input id="site_name" name="site_name" value="ChatBBS" required></div></div>
-        <div class="form-item"><label for="site_url">外部访问地址</label><div class="form-input">
-          <input id="site_url" name="site_url" value="' . htmlspecialchars(guess_site_url()) . '" required></div></div>
-        <div class="form-item"><label for="username">管理员账号</label><div class="form-input">
-          <input id="username" name="username" required minlength="3" maxlength="20"></div></div>
-        <div class="form-item"><label for="email">管理员邮箱</label><div class="form-input">
-          <input id="email" name="email" type="email" required></div></div>
-        <div class="form-item"><label for="password">管理员密码</label><div class="form-input">
-          <input id="password" name="password" type="password" required minlength="6"></div></div>
-        <div class="form-item"><label for="confirm_password">确认密码</label><div class="form-input">
-          <input id="confirm_password" name="confirm_password" type="password" required minlength="6"></div></div>
+        <div class="form-item">
+          <input class="FormControl" id="site_name" name="site_name" type="text" placeholder="站点名称" aria-label="站点名称" autocomplete="off" required autofocus value="ChatBBS"></div>
+        <div class="form-item">
+          <input class="FormControl" id="site_url" name="site_url" type="text" placeholder="外部访问地址" aria-label="外部访问地址" autocomplete="url" required value="' . htmlspecialchars(guess_site_url()) . '"></div>
+        <div class="form-item">
+          <input class="FormControl" id="username" name="username" type="text" placeholder="管理员账号" aria-label="管理员账号" autocomplete="username" required minlength="3" maxlength="20" value=""></div>
+        <div class="form-item">
+          <input class="FormControl" id="email" name="email" type="email" placeholder="管理员邮箱" aria-label="管理员邮箱" autocomplete="email" required value=""></div>
+        <div class="form-item">
+          <input class="FormControl" id="password" name="password" type="password" placeholder="管理员密码" aria-label="管理员密码" autocomplete="new-password" required minlength="6" value=""></div>
+        <div class="form-item">
+          <input class="FormControl" id="confirm_password" name="confirm_password" type="password" placeholder="确认密码" aria-label="确认密码" autocomplete="new-password" required minlength="6" value=""></div>
         <div class="actions"><a class="btn plain" href="index.php?step=4">上一步</a><button type="submit">开始安装</button></div>
         </form>';
         render_install_page('设置管理员账号', $body, 5, $errors);
