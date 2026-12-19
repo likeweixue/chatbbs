@@ -134,6 +134,8 @@ Router::get('/search', \App\Controllers\SearchController::class . '@index');
 
 // 用户中心
 Router::get('/user', \App\Controllers\UserController::class . '@home', ['auth']);
+// 移动端「个人」页：外观 / 语言 / 账号设置 / 退出登录
+Router::get('/me', \App\Controllers\UserController::class . '@me', ['auth']);
 Router::get('/user/settings', \App\Controllers\UserController::class . '@settings', ['auth']);
 Router::post('/user/settings/profile', \App\Controllers\UserController::class . '@updateProfile', ['auth', 'csrf']);
 Router::post('/user/settings/password', \App\Controllers\UserController::class . '@updatePassword', ['auth', 'csrf']);

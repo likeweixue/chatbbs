@@ -2912,3 +2912,62 @@ a.cb-circle-icon-more { display: flex; align-items: center; justify-content: cen
     padding-bottom: 120px; margin-bottom: -104px;
   }
 }
+
+/* 移动端底部导航栏：首页 / 信息 / 个人，以及「个人」页样式 */
+.cb-tabbar { display: none; }
+.cb-mobile-only { display: none; }
+.cb-me-card { margin-bottom: 12px; }
+.cb-me-card .cb-card__header { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
+.cb-me-card .cb-card__header .cb-ico { width: 17px; height: 17px; }
+.cb-me-user { display: flex; align-items: center; gap: 12px; padding: 2px 0; color: var(--color-text); }
+.cb-me-user__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cb-me-user__more { color: var(--color-text-muted); font-size: 22px; line-height: 1; }
+.cb-me-label { margin: 6px 0 8px; font-size: 13px; color: var(--color-text-muted); }
+.cb-me-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.cb-me-opt {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 36px; padding: 0 13px; border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm); background: var(--color-surface);
+  color: var(--color-text); font-size: 13px; text-decoration: none; cursor: pointer;
+}
+.cb-me-opt:hover { border-color: var(--color-primary); }
+.cb-me-opt.on { border-color: var(--color-primary); background: var(--color-primary-light); color: var(--color-primary); }
+.cb-me-links { padding: 0 !important; }
+.cb-me-links a { display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--color-border); color: var(--color-text); font-size: 14px; }
+.cb-me-links a:last-child { border-bottom: 0; }
+.cb-me-links a:hover { background: var(--color-surface-alt); }
+.cb-me-links a span { margin-left: auto; color: var(--color-text-muted); font-size: 18px; }
+.cb-me-links .cb-ico { width: 18px; height: 18px; color: var(--color-text-sub); }
+.cb-me-logout { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 2px 0; color: var(--color-danger); font-size: 14px; }
+.cb-me-logout .cb-ico { width: 17px; height: 17px; }
+@media (max-width: 860px) {
+  .cb-tabbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 200;
+    height: calc(56px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--color-surface); border-top: 1px solid var(--color-border);
+    box-shadow: 0 -3px 14px rgba(15, 23, 42, .08);
+  }
+  .cb-tabbar__item {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; color: var(--color-text-sub); text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .cb-tabbar__item .cb-ico { width: 22px; height: 22px; }
+  .cb-tabbar__item.on { color: var(--color-primary); }
+  .cb-tabbar__label { font-size: 11px; line-height: 1.2; }
+  .cb-tabbar__ico { position: relative; display: inline-flex; }
+  .cb-tabbar__badge {
+    position: absolute; top: -4px; right: -11px; min-width: 16px; height: 16px;
+    padding: 0 4px; border-radius: 8px; background: var(--color-danger); color: #fff;
+    font-size: 10px; font-style: normal; line-height: 16px; text-align: center;
+  }
+  /* 内容不被固定底栏遮挡 */
+  body.cb-body { padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  /* 抽屉底部工具区（外观 / 语言 / 通知 / 登录等）已归纳到底栏 */
+  .cb-header__right { display: none; }
+  /* 抽屉打开时底栏不与抽屉抢点击 */
+  .cb-header.open ~ .cb-tabbar { visibility: hidden; }
+  /* 通知页顶部额外给一个私信入口 */
+  .cb-mobile-only.cb-btn { display: inline-flex; }
+}

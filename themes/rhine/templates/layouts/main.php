@@ -608,6 +608,38 @@ if ($single) {
   </div>
 </footer>
 
+<?php
+// 移动端底部导航：首页 / 信息 / 个人（桌面端由 CSS 隐藏）
+$cbUri   = (string)($_SERVER['REQUEST_URI'] ?? '');
+$cbRoute = trim((string)\App\Core\Request::get('r', ''), '/');
+if ($cbRoute === '') {
+    $cbRoute = trim((string)parse_url($cbUri, PHP_URL_PATH), '/');
+    $cbBasePath = trim((string)parse_url(site_base(), PHP_URL_PATH), '/');
+    if ($cbBasePath !== '' && str_starts_with($cbRoute, $cbBasePath)) {
+        $cbRoute = ltrim(substr($cbRoute, strlen($cbBasePath)), '/');
+    }
+}
+$cbHomeOn = ($cbRoute === '' || $cbRoute === 'forums' || $cbRoute === 'guide');
+$cbInfoOn = ($cbRoute === 'notifications' || str_starts_with($cbRoute, 'notifications/')
+    || $cbRoute === 'chat' || str_starts_with($cbRoute, 'chat/')
+    || $cbRoute === 'message' || str_starts_with($cbRoute, 'message/'));
+$cbMeOn = ($cbRoute === 'me' || str_starts_with($cbRoute, 'me/')
+    || str_starts_with($cbRoute, 'user/settings') || $cbRoute === 'logout');
+$cbInfoUnread = (int)$unread + (int)$unreadMsg;
+?>
+<nav class="cb-tabbar" aria-label="<?= L('底部导航') ?>">
+  <a class="cb-tabbar__item<?= $cbHomeOn ? ' on' : '' ?>" href="<?= h(url('')) ?>">
+    <?= cb_icon('home') ?><span class="cb-tabbar__label"><?= L('首页') ?></span>
+  </a>
+  <a class="cb-tabbar__item<?= $cbInfoOn ? ' on' : '' ?>" href="<?= h($currentUser ? url('notifications') : url('login')) ?>">
+    <span class="cb-tabbar__ico"><?= cb_icon('bell') ?><?php if ($cbInfoUnread > 0): ?><i class="cb-tabbar__badge"><?= $cbInfoUnread > 99 ? '99+' : $cbInfoUnread ?></i><?php endif; ?></span>
+    <span class="cb-tabbar__label"><?= L('信息') ?></span>
+  </a>
+  <a class="cb-tabbar__item<?= $cbMeOn ? ' on' : '' ?>" href="<?= h($currentUser ? url('me') : url('login')) ?>">
+    <?= cb_icon('user') ?><span class="cb-tabbar__label"><?= L('个人') ?></span>
+  </a>
+</nav>
+
 <script src="<?= h(theme_asset('js/app.js') . '?v=' . CB_VERSION) ?>"></script>
 <?php
 // 编辑器脚本：页面内容里出现 data-editor 即加载（模板内定义的 $load_editor 不会回传到这里）
