@@ -514,9 +514,11 @@ html[data-theme="dark"] .cb-code { background: #0f1216; }
   position: sticky; top: var(--header-height); z-index: 30;
   display: flex; flex-wrap: nowrap; gap: 2px; padding: 6px; border-bottom: 1px solid var(--color-border);
   background: var(--color-surface-alt); align-items: center;
-  overflow-x: auto; scrollbar-width: thin;
+  overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none;
   border-radius: var(--radius) var(--radius) 0 0;
 }
+/* 工具栏可横向滑动，但不显示占位滚动条 */
+.cb-editor__toolbar::-webkit-scrollbar { display: none; }
 /* Markdown 源码输入区 */
 .cb-editor__md {
   display: block; width: 100%; min-height: 280px; padding: 14px 16px; resize: vertical;
@@ -3604,6 +3606,11 @@ body.cb-composing .cb-tabbar { display: none; }
 .cb-compose .cb-form-item--editor > .flex:first-child { padding: 6px 16px; }
 .cb-compose .cb-editor { border: 0; border-radius: 0; border-bottom: 1px solid var(--color-border); }
 .cb-compose .cb-editor__toolbar { border: 0; border-radius: 0; border-bottom: 1px solid var(--color-border); }
+/* 写作页右上「全屏 / 简洁模式」去掉背景方框，只留图标与文字 */
+.cb-compose #btn-editor-fullscreen,
+.cb-compose #btn-thread-mode { border: 0; background: transparent; color: var(--color-text-sub); padding: 0 8px; }
+.cb-compose #btn-editor-fullscreen:hover,
+.cb-compose #btn-thread-mode:hover { border: 0; background: transparent; color: var(--color-primary); }
 .cb-compose #thread-simple .cb-textarea {
   border: 0; border-radius: 0; border-bottom: 1px solid var(--color-border);
   background: transparent; padding: 14px 16px; min-height: 220px;
