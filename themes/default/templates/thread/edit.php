@@ -1,6 +1,8 @@
 <?php
 $isEdit = $thread !== null;
 $load_editor = true;
+// 发布主题页采用 Flarum 风格写作界面；编辑主题页沿用传统表单
+$compose = !$isEdit;
 $currentTags = $current_tags ?? [];
 $draft = $draft ?? null;
 $tagNames = $isEdit ? implode(',', array_column($currentTags, 'name')) : (string)($draft['tags'] ?? '');
@@ -11,17 +13,39 @@ $contentFmt = $isEdit ? (string)($thread['content_format'] ?? '') : '';
 $editMode = ($contentFmt === 'markdown' || ($contentFmt === '' && $contentMd !== '')) ? 'markdown' : 'rich';
 $draftContent = $isEdit ? '' : (string)($draft['content'] ?? '');
 $draftText = $draftContent !== '' ? \App\Services\Content::toText($draftContent) : '';
+
+$tagInitial = trim((string)($tagNames ?: old('tags')));
+$tagValues = $tagInitial === '' ? [] : array_values(array_unique(array_filter(array_map('trim', explode(',', $tagInitial)))));
+$tagOptions = [];
+foreach (($tags ?? []) as $tg) {
+    $tagOptions[] = ['name' => (string)$tg['name'], 'color' => (string)($tg['color'] ?? '#4D698E')];
+}
+$canCreateTag = (int)$allow_user_tag === 1 || is_admin();
+// 标题颜色：管理员可在标题输入框右侧圆形色块直接设置
+$titleColor = (string)($thread['title_color'] ?? '');
+$titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52c41a';
 ?>
-<div class="cb-card cb-card--editor">
-  <div class="cb-card__header"><?= $isEdit ? L('编辑主题') : L('发布主题') ?></div>
+<div class="cb-card cb-card--editor<?= $compose ? ' cb-compose' : '' ?>">
+  <?php if (!$compose): ?><div class="cb-card__header"><?= L('编辑主题') ?></div><?php endif; ?>
   <div class="cb-card__body">
     <?php if (!$isEdit && $draft): ?>
       <div class="cb-alert info" style="margin-bottom:12px">已恢复自动保存的草稿（<?= h(format_date((string)($draft['updated_at'] ?? $draft['created_at'] ?? ''))) ?>），继续编辑或直接发布即可。</div>
     <?php endif; ?>
-    <form id="thread-form" class="cb-thread-form" method="post"
+    <form id="thread-form" class="cb-thread-form<?= $compose ? ' cb-compose-form' : '' ?>" method="post"
           action="<?= h($isEdit ? url('thread/' . $thread['id'] . '/edit') : url('thread/create')) ?>"
           data-thread-id="<?= $isEdit ? (int)$thread['id'] : 0 ?>">
       <?= csrf_field() ?>
+
+      <?php if ($compose): ?>
+      <!-- 发布设置：首次点击右上角「发布」时从顶部滑下，下面留给正文 / 手机截屏 -->
+      <div class="cb-compose-mask" id="cb-compose-mask"></div>
+      <div class="cb-compose-sheet" id="cb-compose-sheet" aria-hidden="true">
+        <div class="cb-compose-sheet__head">
+          <span><?= L('发布设置') ?></span>
+          <button type="button" class="cb-compose-sheet__close" id="cb-compose-sheet-close" aria-label="<?= L('关闭') ?>"><?= cb_icon('close') ?></button>
+        </div>
+        <div class="cb-compose-sheet__body">
+      <?php endif; ?>
 
       <div class="cb-form-item cb-form-item--compact">
         <select class="cb-select" id="f-forum" name="forum_id" required>
@@ -40,8 +64,72 @@ $draftText = $draftContent !== '' ? \App\Services\Content::toText($draftContent)
       </div>
 
       <div class="cb-form-item cb-form-item--compact">
+        <input type="hidden" name="announce" value="<?= (int)($announce ?? 0) ?>">
+        <?php if (!empty($announce)): ?>
+          <div class="cb-form-tip">当前为「板块公告」发布模式，发布后将置顶显示在本板块。</div>
+        <?php endif; ?>
+        <input type="hidden" id="f-tags" name="tags" value="<?= h(implode(',', $tagValues)) ?>">
+        <div class="cb-tag-picker" data-tag-picker
+             data-options="<?= h(json_encode($tagOptions, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>"
+             data-selected="<?= h(json_encode($tagValues, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>"
+             data-max="<?= (int)$max_tags ?>" data-allow="<?= $canCreateTag ? '1' : '0' ?>">
+          <div class="cb-tag-picker__chips" data-tag-chips></div>
+          <input class="cb-input" id="f-tag-input" type="text" autocomplete="off"
+                 placeholder="输入标签，选中建议或按回车创建，最多 <?= (int)$max_tags ?> 个">
+          <div class="cb-tag-picker__menu hide" data-tag-menu></div>
+        </div>
+        <?php if (!$canCreateTag): ?>
+          <div class="cb-form-tip"><?= L('仅可使用管理员已创建的标签') ?></div>
+        <?php endif; ?>
+      </div>
+
+      <div class="cb-form-item">
+        <label class="cb-checkbox">
+          <input type="checkbox" name="anonymous" value="1" <?= !empty($thread['anonymous']) ? 'checked' : '' ?>> <?= L('匿名发布') ?>
+        </label>
+      </div>
+
+      <div class="cb-form-item cb-paid-box" id="cb-paid-box">
+        <button type="button" class="cb-paid-toggle" id="cb-paid-toggle" aria-expanded="false"><?= L('付费面板') ?><span aria-hidden="true">▾</span></button>
+        <div class="cb-paid-body" id="cb-paid-body">
+          <input class="cb-input" id="f-paid-price" name="paid_price" type="number" min="0" step="0.01"
+                 value="<?= h((string)($thread['paid_price'] ?? 0)) ?>" placeholder="价格（<?= h(currency_name()) ?>，0 为免费）">
+          <textarea class="cb-input" id="f-paid-content" name="paid_content" rows="4"
+                    placeholder="付费后可见的内容：下载链接、提取码、附件说明等"><?= h((string)($thread['paid_content'] ?? '')) ?></textarea>
+          <div class="cb-form-tip">发布后会在文章底部显示「下载面板」，读者付费后可见这里的内容。</div>
+        </div>
+      </div>
+
+      <div class="cb-form-item cb-form-item--compact">
+        <select class="cb-select" id="f-license" name="license">
+          <?php $curLicense = (string)($thread['license'] ?? ''); ?>
+          <option value=""><?= L('版权许可证（可选）') ?></option>
+          <?php foreach (\license_options() as $lk => $lo): ?>
+            <option value="<?= h($lk) ?>" <?= $lk === $curLicense ? 'selected' : '' ?>><?= h(L($lo[0])) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <div class="cb-form-tip" id="license-tip"><?= h(L('选择别人可以如何使用你这篇帖子')) ?></div>
+        <textarea class="cb-textarea hide" id="f-license-custom" name="license_custom" rows="2"
+                  placeholder="<?= L('写上你的自定义版权说明，如：转载需注明出处并私信告知作者') ?>"><?= h((string)($thread['license_custom'] ?? '')) ?></textarea>
+      </div>
+
+      <?php if ($compose): ?>
+        </div>
+      </div>
+      <?php endif; ?>
+
+      <div class="cb-form-item cb-form-item--compact cb-compose-title-field">
         <input class="cb-input" id="f-title" name="title" required maxlength="100"
                value="<?= h($thread['title'] ?? ($draft['title'] ?? old('title'))) ?>" placeholder="<?= L('请输入标题，一句话说明你的主题') ?>">
+        <?php if (is_admin()): ?>
+          <label class="cb-title-color" id="cb-title-color-dot" style="background:<?= h($titlePick) ?>"
+                 title="<?= L('设置标题颜色') ?>">
+            <input type="color" id="f-title-color-pick" value="<?= h($titlePick) ?>" aria-label="<?= L('选择标题颜色') ?>">
+          </label>
+          <button type="button" class="cb-title-color-clear<?= $titleColor !== '' ? ' show' : '' ?>"
+                  id="f-title-color-clear" aria-label="<?= L('清除标题颜色') ?>">×</button>
+          <input type="hidden" id="f-title-color" name="title_color" value="<?= h($titleColor) ?>">
+        <?php endif; ?>
       </div>
 
       <div class="cb-form-item cb-form-item--editor">
@@ -108,94 +196,6 @@ $draftText = $draftContent !== '' ? \App\Services\Content::toText($draftContent)
           });
         })();
       </script>
-
-      <?php
-      $tagInitial = trim((string)($tagNames ?: old('tags')));
-      $tagValues = $tagInitial === '' ? [] : array_values(array_unique(array_filter(array_map('trim', explode(',', $tagInitial)))));
-      $tagOptions = [];
-      foreach (($tags ?? []) as $tg) {
-          $tagOptions[] = ['name' => (string)$tg['name'], 'color' => (string)($tg['color'] ?? '#4D698E')];
-      }
-      $canCreateTag = (int)$allow_user_tag === 1 || is_admin();
-      ?>
-      <div class="cb-form-item cb-form-item--compact">
-        <input type="hidden" name="announce" value="<?= (int)($announce ?? 0) ?>">
-        <?php if (!empty($announce)): ?>
-          <div class="cb-form-tip">当前为「板块公告」发布模式，发布后将置顶显示在本板块。</div>
-        <?php endif; ?>
-        <input type="hidden" id="f-tags" name="tags" value="<?= h(implode(',', $tagValues)) ?>">
-        <div class="cb-tag-picker" data-tag-picker
-             data-options="<?= h(json_encode($tagOptions, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>"
-             data-selected="<?= h(json_encode($tagValues, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>"
-             data-max="<?= (int)$max_tags ?>" data-allow="<?= $canCreateTag ? '1' : '0' ?>">
-          <div class="cb-tag-picker__chips" data-tag-chips></div>
-          <input class="cb-input" id="f-tag-input" type="text" autocomplete="off"
-                 placeholder="输入标签，选中建议或按回车创建，最多 <?= (int)$max_tags ?> 个">
-          <div class="cb-tag-picker__menu hide" data-tag-menu></div>
-        </div>
-        <?php if (!$canCreateTag): ?>
-          <div class="cb-form-tip"><?= L('仅可使用管理员已创建的标签') ?></div>
-        <?php else: ?>
-          <div class="cb-form-tip">输入时会显示已有标签；没有合适的就直接按回车创建。</div>
-        <?php endif; ?>
-      </div>
-
-      <?php if (is_admin()): ?>
-        <?php
-        $titleColor = (string)($thread['title_color'] ?? '');
-        $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52c41a';
-        ?>
-        <div class="cb-form-item cb-form-item--compact">
-          <div class="cb-color-field">
-            <input type="color" id="f-title-color-pick" value="<?= h($titlePick) ?>" aria-label="<?= L('选择标题颜色') ?>">
-            <input class="cb-input" id="f-title-color" name="title_color" value="<?= h($titleColor) ?>"
-                   placeholder="<?= L('留空使用默认颜色，如 #52c41a') ?>">
-            <button type="button" class="cb-btn sm" id="f-title-color-reset"><?= L('恢复默认') ?></button>
-          </div>
-          <div class="cb-form-tip"><?= L('仅管理员可设置，显示在首页、板块列表的标题文字上') ?></div>
-        </div>
-        <script>
-          (function () {
-            var pick = document.getElementById('f-title-color-pick');
-            var text = document.getElementById('f-title-color');
-            var reset = document.getElementById('f-title-color-reset');
-            if (!pick || !text || !reset) return;
-            pick.addEventListener('input', function () { text.value = pick.value; });
-            text.addEventListener('input', function () {
-              if (/^#[0-9a-fA-F]{6}$/.test(text.value.trim())) { pick.value = text.value.trim(); }
-            });
-            reset.addEventListener('click', function () { text.value = ''; text.focus(); });
-          })();
-        </script>
-      <?php endif; ?>
-
-      <div class="cb-form-item">
-        <label class="cb-checkbox">
-          <input type="checkbox" name="anonymous" value="1" <?= !empty($thread['anonymous']) ? 'checked' : '' ?>> <?= L('匿名发布') ?>
-        </label>
-      </div>
-
-      <div class="cb-form-item">
-        <label><?= L('付费面板') ?></label>
-        <input class="cb-input" id="f-paid-price" name="paid_price" type="number" min="0" step="0.01"
-               value="<?= h((string)($thread['paid_price'] ?? 0)) ?>" placeholder="价格（<?= h(currency_name()) ?>，0 为免费）" style="max-width:220px">
-        <textarea class="cb-input" id="f-paid-content" name="paid_content" rows="4"
-                  placeholder="付费后可见的内容：下载链接、提取码、附件说明等"><?= h((string)($thread['paid_content'] ?? '')) ?></textarea>
-        <div class="cb-form-tip">发布后会在文章底部显示「下载面板」，读者付费后可见这里的内容。</div>
-      </div>
-
-      <div class="cb-form-item cb-form-item--compact">
-        <select class="cb-select" id="f-license" name="license">
-          <?php $curLicense = (string)($thread['license'] ?? ''); ?>
-          <option value=""><?= L('版权许可证（可选）') ?></option>
-          <?php foreach (\license_options() as $lk => $lo): ?>
-            <option value="<?= h($lk) ?>" <?= $lk === $curLicense ? 'selected' : '' ?>><?= h(L($lo[0])) ?></option>
-          <?php endforeach; ?>
-        </select>
-        <div class="cb-form-tip" id="license-tip"><?= h(L('选择别人可以如何使用你这篇帖子')) ?></div>
-        <textarea class="cb-textarea hide" id="f-license-custom" name="license_custom" rows="2"
-                  placeholder="<?= L('写上你的自定义版权说明，如：转载需注明出处并私信告知作者') ?>"><?= h((string)($thread['license_custom'] ?? '')) ?></textarea>
-      </div>
 
       <div class="cb-form-actions flex gap-8 items-center">
         <button class="cb-btn primary lg" type="submit"><?= $isEdit ? L('保存修改') : L('发布主题') ?></button>
@@ -393,6 +393,77 @@ $draftText = $draftContent !== '' ? \App\Services\Content::toText($draftContent)
   exit.addEventListener('click', function () { setFull(false); });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && card.classList.contains('is-fullscreen')) { setFull(false); }
+  });
+})();
+</script>
+<script>
+/* 付费面板：点击标题才展开；已有付费内容时默认展开 */
+(function () {
+  var box = document.getElementById('cb-paid-box');
+  var toggle = document.getElementById('cb-paid-toggle');
+  if (!box || !toggle) return;
+  function setOpen(on) {
+    box.classList.toggle('is-open', on);
+    toggle.setAttribute('aria-expanded', on ? 'true' : 'false');
+  }
+  toggle.addEventListener('click', function () { setOpen(!box.classList.contains('is-open')); });
+  var price = document.getElementById('f-paid-price');
+  var content = document.getElementById('f-paid-content');
+  if ((price && parseFloat(price.value) > 0) || (content && content.value.trim() !== '')) setOpen(true);
+})();
+</script>
+<script>
+/* 标题颜色：输入框右侧圆形色块，点击直接选色；× 清除 */
+(function () {
+  var pick = document.getElementById('f-title-color-pick');
+  var hidden = document.getElementById('f-title-color');
+  var dot = document.getElementById('cb-title-color-dot');
+  var clear = document.getElementById('f-title-color-clear');
+  if (!pick || !hidden) return;
+  pick.addEventListener('input', function () {
+    hidden.value = pick.value;
+    if (dot) dot.style.background = pick.value;
+    if (clear) clear.classList.add('show');
+  });
+  if (clear) clear.addEventListener('click', function () {
+    hidden.value = '';
+    clear.classList.remove('show');
+  });
+})();
+</script>
+<script>
+/* 发布按钮两阶段：首次点击从顶部滑下发布设置面板，再次点击提交表单 */
+(function () {
+  var btn = document.getElementById('btn-compose-publish');
+  var sheet = document.getElementById('cb-compose-sheet');
+  var mask = document.getElementById('cb-compose-mask');
+  var close = document.getElementById('cb-compose-sheet-close');
+  var form = document.getElementById('thread-form');
+  if (!btn || !sheet || !form) return;
+  var open = false;
+  function toast(msg) { if (window.CB && window.CB.toast) window.CB.toast(window.cbT ? window.cbT(msg) : msg); }
+  function setOpen(on) {
+    open = on;
+    sheet.classList.toggle('is-open', on);
+    sheet.setAttribute('aria-hidden', on ? 'false' : 'true');
+    if (mask) mask.classList.toggle('is-open', on);
+    btn.classList.toggle('is-ready', on);
+    document.body.classList.toggle('cb-composing-sheet', on);
+  }
+  btn.addEventListener('click', function () {
+    if (!open) { setOpen(true); toast('请先确认发布设置，再点「发布」提交'); return; }
+    if (form.requestSubmit) form.requestSubmit(); else form.submit();
+  });
+  if (close) close.addEventListener('click', function () { setOpen(false); });
+  if (mask) mask.addEventListener('click', function () { setOpen(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && open) setOpen(false); });
+  // Ctrl+Enter / 底部按钮提交时，若设置面板未展开，先展开让用户确认
+  form.addEventListener('submit', function (e) {
+    if (!open) {
+      e.preventDefault();
+      setOpen(true);
+      toast('已展开发布设置，确认后点击右上角「发布」');
+    }
   });
 })();
 </script>

@@ -559,4 +559,13 @@ return [
     '消息 / 聊天'              => 'Messages / Chat',
     '个人主页'                 => 'My profile',
     '退出登录'                 => 'Log out',
+
+    // Flarum 风格写作界面
+    '发布设置'                 => 'Publish options',
+    '退出写作'                 => 'Exit editor',
+    '设置标题颜色'             => 'Set title color',
+    '清除标题颜色'             => 'Clear title color',
+    '付费面板'                 => 'Paid content',
+    '请先确认发布设置，再点「发布」提交' => 'Review the publish options, then tap Publish',
+    '已展开发布设置，确认后点击右上角「发布」' => 'Publish options expanded; tap Publish to submit',
 ];

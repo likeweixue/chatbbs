@@ -2976,3 +2976,135 @@ a.cb-circle-icon-more { display: flex; align-items: center; justify-content: cen
 @media (max-width: 860px) {
   .cb-footer { display: none; }
 }
+
+/* ==========================================================================
+   发布主题页：Flarum 风格写作界面（顶栏 / 无边框横线 / 发布设置滑下面板）
+   ========================================================================== */
+/* ---------- 顶栏写作态：隐藏站点名、汉堡换 X、中间标题、右上发布 ---------- */
+body.cb-composing .cb-logo { display: none !important; }
+body.cb-composing .cb-header__inner { position: relative; }
+/* 写作态顶栏只保留 退出 / 标题 / 发布，隐藏导航、搜索与工具区 */
+body.cb-composing .cb-header__main,
+body.cb-composing .cb-nav-sub { display: none !important; }
+.cb-compose-title {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  font-size: 15px; font-weight: 600; white-space: nowrap;
+  color: var(--color-text); pointer-events: none;
+}
+body.cb-composing .cb-compose-exit { display: flex; }
+.cb-compose-exit { color: var(--color-text-sub); }
+.cb-compose-exit .cb-ico { width: 20px; height: 20px; }
+body.cb-composing .cb-header__publish {
+  display: inline-flex; align-items: center; justify-content: center;
+  order: 3; margin-left: auto; width: auto; min-width: 56px; height: 32px;
+  padding: 0 12px; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--color-text-sub);
+  font-size: 14px; font-weight: 600; cursor: pointer;
+}
+body.cb-composing .cb-header__publish:hover { color: var(--color-primary); }
+body.cb-composing .cb-header__publish.is-ready { background: var(--color-primary); color: #fff; }
+body.cb-composing .cb-tabbar { display: none; }
+
+/* ---------- 写作卡片：无边框、横线抵到边 ---------- */
+.cb-compose.cb-card--editor { border-radius: 0; }
+.cb-compose .cb-card__body { padding: 0; }
+.cb-compose .cb-form-item { margin-bottom: 0; }
+.cb-compose .cb-form-item--compact .cb-input,
+.cb-compose .cb-form-item--compact .cb-select {
+  border: 0; border-bottom: 1px solid var(--color-border); border-radius: 0;
+  background: transparent; padding: 14px 16px; font-size: 15px;
+}
+.cb-compose .cb-form-item--compact .cb-input:focus,
+.cb-compose .cb-form-item--compact .cb-select:focus { border-bottom-color: var(--color-primary); }
+.cb-compose .cb-form-item--compact .cb-form-tip { padding: 6px 16px 0; }
+.cb-compose .cb-form-item > .cb-checkbox { padding: 12px 16px; }
+.cb-compose .cb-form-item--editor > .flex:first-child { padding: 6px 16px; }
+.cb-compose .cb-editor { border: 0; border-radius: 0; border-bottom: 1px solid var(--color-border); }
+.cb-compose .cb-editor__toolbar { border: 0; border-radius: 0; border-bottom: 1px solid var(--color-border); }
+.cb-compose #thread-simple .cb-textarea {
+  border: 0; border-radius: 0; border-bottom: 1px solid var(--color-border);
+  background: transparent; padding: 14px 16px; min-height: 220px;
+}
+.cb-compose .cb-form-actions { padding: 14px 16px; }
+
+/* ---------- 标题输入框右侧圆形色块 ---------- */
+.cb-compose-title-field { position: relative; }
+.cb-compose-title-field .cb-input { padding-right: 76px; }
+.cb-compose .cb-form-item--compact.cb-compose-title-field .cb-input { padding-right: 76px; }
+/* 表单原有规则 .cb-thread-form .cb-form-item--compact > label{display:none} 会命中色块，这里覆盖 */
+.cb-thread-form .cb-form-item--compact > label.cb-title-color { display: inline-flex; }
+.cb-title-color {
+  display: inline-flex; position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+  width: 22px; height: 22px; border-radius: 50%; overflow: hidden;
+  border: 1px solid var(--color-border); cursor: pointer;
+}
+.cb-title-color input[type="color"] {
+  position: absolute; inset: -8px; width: 44px; height: 44px;
+  padding: 0; border: 0; opacity: 0; cursor: pointer;
+}
+.cb-title-color-clear {
+  display: none; position: absolute; right: 44px; top: 50%; transform: translateY(-50%);
+  width: 20px; height: 20px; align-items: center; justify-content: center;
+  border: 0; background: transparent; color: var(--color-text-muted);
+  font-size: 16px; cursor: pointer;
+}
+.cb-title-color-clear.show { display: inline-flex; }
+.cb-title-color-clear:hover { color: var(--color-danger); }
+
+/* ---------- 付费面板：点击标题才展开 ---------- */
+.cb-paid-toggle {
+  display: flex; width: 100%; align-items: center; justify-content: space-between;
+  padding: 14px 16px; border: 0; border-bottom: 1px solid var(--color-border);
+  background: transparent; color: var(--color-text); font-size: 15px;
+  font-weight: 600; cursor: pointer;
+}
+.cb-paid-toggle span { transition: transform .2s; }
+.cb-paid-box.is-open .cb-paid-toggle span { transform: rotate(180deg); }
+.cb-paid-body { display: none; padding: 12px 16px 16px; border-bottom: 1px solid var(--color-border); }
+.cb-paid-box.is-open .cb-paid-body { display: block; }
+.cb-paid-body .cb-input, .cb-paid-body .cb-textarea { margin-bottom: 10px; }
+.cb-paid-body #f-paid-price { max-width: 220px; }
+
+/* ---------- 从顶部滑下的发布设置面板 ---------- */
+.cb-compose-mask { display: none; position: fixed; inset: 0; z-index: 390; background: rgba(15, 23, 42, .42); }
+.cb-compose-mask.is-open { display: block; }
+.cb-compose-sheet {
+  position: fixed; left: 0; right: 0; top: var(--header-height); z-index: 400;
+  max-height: 70vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  background: var(--color-surface); border-bottom: 1px solid var(--color-border);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, .18);
+  transform: translateY(-115%); visibility: hidden;
+  transition: transform .26s cubic-bezier(.4, 0, .2, 1), visibility .26s;
+}
+.cb-compose-sheet.is-open { transform: none; visibility: visible; }
+.cb-compose-sheet__head {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 48px; padding: 0 16px; border-bottom: 1px solid var(--color-border);
+  font-size: 15px; font-weight: 600;
+}
+.cb-compose-sheet__close {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border: 0; background: transparent;
+  color: var(--color-text-sub); cursor: pointer;
+}
+.cb-compose-sheet__close .cb-ico { width: 18px; height: 18px; }
+.cb-compose-sheet__body { padding-bottom: 4px; }
+.cb-compose-sheet .cb-tag-picker__chips { padding: 10px 16px 0; }
+.cb-compose-sheet .cb-tag-picker__menu { left: 16px; right: 16px; }
+body.cb-editor-fullscreen .cb-compose-sheet,
+body.cb-editor-fullscreen .cb-compose-mask { display: none !important; }
+
+@media (max-width: 860px) {
+  /* 写作面板左右扩到屏幕边，不留缝隙 */
+  .cb-compose.cb-card--editor {
+    margin-left: -16px; margin-right: -16px; margin-bottom: 0;
+    border-left: 0; border-right: 0;
+  }
+  /* 移动端不显示「正文」标签与底部按钮组，底部留给内容 */
+  .cb-compose .cb-form-item--editor > .flex:first-child > label { display: none; }
+  .cb-compose .cb-form-actions { display: none; }
+  body.cb-body.cb-composing { padding-bottom: 0; }
+}
+@media (max-width: 480px) {
+  .cb-compose.cb-card--editor { margin-left: -10px; margin-right: -10px; }
+}

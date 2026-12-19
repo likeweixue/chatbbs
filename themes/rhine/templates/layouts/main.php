@@ -34,6 +34,8 @@ $noticeStyle = '';
 if (preg_match('/^#[0-9a-fA-F]{6}$/', $noticeBg)) { $noticeStyle .= 'background:' . $noticeBg . ';'; }
 if (preg_match('/^#[0-9a-fA-F]{6}$/', $noticeColor)) { $noticeStyle .= 'color:' . $noticeColor . ';'; }
 $theme = \App\Core\View::theme();
+// 发布主题页采用 Flarum 风格全屏写作界面（隐藏站点名、汉堡换 X、右上改为发布）
+$composing = (($editing_page ?? '') === 'create');
 $mainClass = 'container cb-main';
 if ($single) {
     $mainClass = 'container cb-main cb-main--single';
@@ -143,7 +145,7 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
   };
 </script>
 </head>
-<body class="cb-body<?= $island ? ' cb-island' : '' ?><?= $single ? ' cb-single' : '' ?><?= $diyImage !== '' ? ' cb-has-diy' : '' ?><?= (string)config('avatar_shape', 'circle') === 'square' ? ' cb-avatar-square' : '' ?>"<?php if ($single): ?><?php $singleW = max(0, min(1800, (int)config('single_width', 0))); ?> style="--single-width:<?= (int)($singleW > 0 ? $singleW : 1200) ?>px"<?php endif; ?>>
+<body class="cb-body<?= $composing ? ' cb-composing' : '' ?><?= $island ? ' cb-island' : '' ?><?= $single ? ' cb-single' : '' ?><?= $diyImage !== '' ? ' cb-has-diy' : '' ?><?= (string)config('avatar_shape', 'circle') === 'square' ? ' cb-avatar-square' : '' ?>"<?php if ($single): ?><?php $singleW = max(0, min(1800, (int)config('single_width', 0))); ?> style="--single-width:<?= (int)($singleW > 0 ? $singleW : 1200) ?>px"<?php endif; ?>>
 <?php if ($diyImage !== '' && $diyPos === 'global'): ?>
 <div class="cb-diy-global" style="background-image:url('<?= h($diyImage) ?>');opacity:<?= $diyOpacityCss ?>" aria-hidden="true"></div>
 <?php endif; ?>
@@ -159,7 +161,11 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
 
 <header class="cb-header" id="cb-header">
   <div class="cb-header__inner">
-    <?php if (!empty($back_url)): ?>
+    <?php if ($composing): ?>
+      <a class="cb-burger cb-compose-exit" href="<?= h(url('')) ?>" aria-label="<?= L('退出写作') ?>" title="<?= L('退出写作') ?>">
+        <?= cb_icon('close') ?>
+      </a>
+    <?php elseif (!empty($back_url)): ?>
       <a class="cb-burger cb-back-btn" href="<?= h($back_url) ?>" aria-label="<?= L('返回') ?>" title="<?= L('返回') ?>">
         <?= cb_icon('arrow-left') ?>
       </a>
@@ -169,6 +175,9 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
       </button>
     <?php endif; ?>
 
+    <?php if ($composing): ?>
+      <span class="cb-compose-title"><?= L('发布主题') ?></span>
+    <?php else: ?>
     <a class="cb-logo" href="<?= h(url('')) ?>">
       <?php if ($logoType === 'image' && $logoImg !== ''): ?>
         <img src="<?= h($logoImg) ?>" alt="<?= h($siteName) ?>">
@@ -179,6 +188,7 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
         </span>
       <?php endif; ?>
     </a>
+    <?php endif; ?>
 
     <div class="cb-header__main" id="cb-drawer">
       <div class="cb-drawer__head">
@@ -389,9 +399,13 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
       </div>
     </div>
 
+    <?php if ($composing): ?>
+      <button type="button" class="cb-header__publish cb-compose-publish" id="btn-compose-publish"><?= L('发布') ?></button>
+    <?php else: ?>
     <a class="cb-header__publish" href="<?= h(url('thread/create')) ?>" aria-label="<?= L('发布主题') ?>" title="<?= L('发布主题') ?>">
       <?= cb_icon('edit') ?>
     </a>
+    <?php endif; ?>
   </div>
 
   <?php foreach ($menus as $m): if (empty($m['children'])) continue; ?>
