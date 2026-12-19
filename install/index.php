@@ -361,7 +361,7 @@ body.gateway-page{
 .steps li.active .dot{border-color:var(--color-primary);background:var(--color-primary);color:#fff;font-weight:600}
 .steps li.done{color:#52c41a}
 .steps li.done .dot{border-color:#52c41a;background:#52c41a;color:#fff}
-.form-item{margin-bottom:16px}
+.form-item{position:relative;margin-bottom:16px}
 /* Flarum 风格 FormControl：无边框浅灰底，字段名直接放进 placeholder */
 .form-item .FormControl{
   display:block;width:100%;height:46px;padding:0 14px;
@@ -377,7 +377,17 @@ body.gateway-page{
   box-shadow:0 0 0 3px rgba(77,105,142,.2),inset 0 1px 2px rgba(16,24,40,.04);
 }
 .form-item .FormControl:disabled{background:#edf0f5;cursor:not-allowed}
-.form-item .tip{font-size:12px;color:#a9aeb8;margin-top:4px}
+.form-item .FormControl.with-tip{padding-right:200px}
+/* 提示文字放进输入框内部右侧，不占额外高度也不影响点击 */
+.form-item .tip{
+  position:absolute;right:14px;top:23px;transform:translateY(-50%);margin:0;
+  font-size:12px;color:#9aa3b0;line-height:1;pointer-events:none;
+  max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+@media (max-width:640px){
+  .form-item .FormControl.with-tip{padding-right:130px}
+  .form-item .tip{max-width:115px;font-size:11px}
+}
 button,.btn{
   display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 20px;border:none;
   border-radius:var(--rounded-lg);background:var(--color-primary);color:#fff;font-size:14px;cursor:pointer;
@@ -482,12 +492,12 @@ switch ($step) {
         $body = '<form method="post" action="index.php?step=4">
         <input type="hidden" name="act" value="db">
         <div class="form-item">
-          <input class="FormControl" id="db_host" name="db_host" type="text" placeholder="数据库服务器" aria-label="数据库服务器" autocomplete="off" required autofocus value="' . $v('host', '127.0.0.1') . '">
+          <input class="FormControl with-tip" id="db_host" name="db_host" type="text" placeholder="数据库服务器" aria-label="数据库服务器" autocomplete="off" required autofocus value="' . $v('host', '127.0.0.1') . '">
           <div class="tip">一般为 localhost / 127.0.0.1</div></div>
         <div class="form-item">
           <input class="FormControl" id="db_port" name="db_port" type="text" placeholder="数据库端口" aria-label="数据库端口" autocomplete="off" required value="' . $v('port', '3306') . '"></div>
         <div class="form-item">
-          <input class="FormControl" id="db_name" name="db_name" type="text" placeholder="数据库名" aria-label="数据库名" autocomplete="off" required value="' . $v('database', 'chatbbs') . '">
+          <input class="FormControl with-tip" id="db_name" name="db_name" type="text" placeholder="数据库名" aria-label="数据库名" autocomplete="off" required value="' . $v('database', 'chatbbs') . '">
           <div class="tip">不存在时会自动创建</div></div>
         <div class="form-item">
           <input class="FormControl" id="db_user" name="db_user" type="text" placeholder="数据库用户名" aria-label="数据库用户名" autocomplete="off" required value="' . $v('username', 'root') . '"></div>
