@@ -36,17 +36,7 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
           data-thread-id="<?= $isEdit ? (int)$thread['id'] : 0 ?>">
       <?= csrf_field() ?>
 
-      <?php if ($compose): ?>
-      <!-- 发布设置：首次点击右上角「发布」时从顶部滑下，下面留给正文 / 手机截屏 -->
-      <div class="cb-compose-mask" id="cb-compose-mask"></div>
-      <div class="cb-compose-sheet" id="cb-compose-sheet" aria-hidden="true">
-        <div class="cb-compose-sheet__head">
-          <span><?= L('发布设置') ?></span>
-          <button type="button" class="cb-compose-sheet__close" id="cb-compose-sheet-close" aria-label="<?= L('关闭') ?>"><?= cb_icon('close') ?></button>
-        </div>
-        <div class="cb-compose-sheet__body">
-      <?php endif; ?>
-
+      <!-- 板块与标签常驻写作主区域，标签紧跟板块下方 -->
       <div class="cb-form-item cb-form-item--compact">
         <select class="cb-select" id="f-forum" name="forum_id" required>
           <option value="" disabled <?= (int)$forum_id === 0 ? 'selected' : '' ?>>请选择你发帖的板块…</option>
@@ -83,6 +73,17 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
         <?php endif; ?>
       </div>
 
+
+      <?php if ($compose): ?>
+      <!-- 更多发布设置：首次点击右上角「发布」时从顶部滑下，下面留给正文 / 手机截屏 -->
+      <div class="cb-compose-mask" id="cb-compose-mask"></div>
+      <div class="cb-compose-sheet" id="cb-compose-sheet" aria-hidden="true">
+        <div class="cb-compose-sheet__head">
+          <span><?= L('更多发布设置') ?></span>
+          <button type="button" class="cb-compose-sheet__close" id="cb-compose-sheet-close" aria-label="<?= L('关闭') ?>"><?= cb_icon('close') ?></button>
+        </div>
+        <div class="cb-compose-sheet__body">
+      <?php endif; ?>
       <div class="cb-form-item">
         <label class="cb-checkbox">
           <input type="checkbox" name="anonymous" value="1" <?= !empty($thread['anonymous']) ? 'checked' : '' ?>> <?= L('匿名发布') ?>

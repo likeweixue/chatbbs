@@ -562,6 +562,7 @@ return [
 
     // Flarum 风格写作界面
     '发布设置'                 => 'Publish options',
+    '更多发布设置'             => 'More publish options',
     '退出写作'                 => 'Exit editor',
     '设置标题颜色'             => 'Set title color',
     '清除标题颜色'             => 'Clear title color',

@@ -3089,8 +3089,8 @@ body.cb-composing .cb-tabbar { display: none; }
 }
 .cb-compose-sheet__close .cb-ico { width: 18px; height: 18px; }
 .cb-compose-sheet__body { padding-bottom: 4px; }
-.cb-compose-sheet .cb-tag-picker__chips { padding: 10px 16px 0; }
-.cb-compose-sheet .cb-tag-picker__menu { left: 16px; right: 16px; }
+.cb-compose .cb-tag-picker__chips { padding: 10px 16px 0; }
+.cb-compose .cb-tag-picker__menu { left: 16px; right: 16px; }
 body.cb-editor-fullscreen .cb-compose-sheet,
 body.cb-editor-fullscreen .cb-compose-mask { display: none !important; }
 
