@@ -109,13 +109,22 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
       </div>
 
       <div class="cb-form-item cb-form-item--compact">
-        <select class="cb-select" id="f-license" name="license">
-          <?php $curLicense = (string)($thread['license'] ?? ''); ?>
-          <option value=""><?= L('版权许可证（可选）') ?></option>
-          <?php foreach (\license_options() as $lk => $lo): ?>
-            <option value="<?= h($lk) ?>" <?= $lk === $curLicense ? 'selected' : '' ?>><?= h(L($lo[0])) ?></option>
-          <?php endforeach; ?>
-        </select>
+        <div class="<?= $compose ? 'cb-forum-picker cb-license-picker' : '' ?>"<?= $compose ? ' data-license-picker' : '' ?>>
+          <select class="cb-select" id="f-license" name="license">
+            <?php $curLicense = (string)($thread['license'] ?? ''); ?>
+            <option value=""><?= L('版权许可证（可选）') ?></option>
+            <?php foreach (\license_options() as $lk => $lo): ?>
+              <option value="<?= h($lk) ?>" <?= $lk === $curLicense ? 'selected' : '' ?>><?= h(L($lo[0])) ?></option>
+            <?php endforeach; ?>
+          </select>
+          <?php if ($compose): ?>
+          <button type="button" class="cb-forum-picker__trigger" id="cb-license-trigger" aria-haspopup="listbox" aria-expanded="false">
+            <span class="cb-forum-picker__label" id="cb-license-label"></span>
+            <span class="cb-forum-picker__arrow" aria-hidden="true">▾</span>
+          </button>
+          <div class="cb-forum-picker__menu cb-license-menu hide" id="cb-license-menu" role="listbox"></div>
+          <?php endif; ?>
+        </div>
         <div class="cb-form-tip" id="license-tip"><?= h(L('选择别人可以如何使用你这篇帖子')) ?></div>
         <textarea class="cb-textarea hide" id="f-license-custom" name="license_custom" rows="2"
                   placeholder="<?= L('写上你的自定义版权说明，如：转载需注明出处并私信告知作者') ?>"><?= h((string)($thread['license_custom'] ?? '')) ?></textarea>
@@ -228,6 +237,78 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
   }
   sel.addEventListener('change', apply);
   apply();
+})();
+</script>
+<script>
+/* 版权许可证：与板块、标签一致的白底浮层，替代原生 select 下拉 */
+(function () {
+  var box = document.querySelector('[data-license-picker]');
+  if (!box) return;
+  var sel = document.getElementById('f-license');
+  var trigger = document.getElementById('cb-license-trigger');
+  var label = document.getElementById('cb-license-label');
+  var menu = document.getElementById('cb-license-menu');
+  if (!sel || !trigger || !label || !menu) return;
+
+  Array.prototype.forEach.call(sel.options, function (o) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cb-forum-picker__item';
+    b.setAttribute('role', 'option');
+    b.setAttribute('data-license-value', o.value);
+    b.textContent = o.textContent.trim();
+    menu.appendChild(b);
+  });
+  // 菜单挂到 body 并固定定位，避免被「更多发布设置」面板的滚动区裁切
+  document.body.appendChild(menu);
+  function positionMenu() {
+    var r = trigger.getBoundingClientRect();
+    var inset = window.innerWidth <= 480 ? 10 : 16;
+    menu.style.left = (r.left + inset) + 'px';
+    menu.style.width = Math.max(120, r.width - inset * 2) + 'px';
+    menu.style.top = (r.bottom + 5) + 'px';
+    var h = menu.offsetHeight;
+    if (r.bottom + 5 + h > window.innerHeight && r.top - h - 5 > 0) {
+      menu.style.top = Math.max(8, r.top - h - 5) + 'px';
+    }
+  }
+  function sync() {
+    var o = sel.options[sel.selectedIndex];
+    label.textContent = o ? o.textContent.trim() : '';
+    label.classList.toggle('is-placeholder', sel.value === '');
+    Array.prototype.forEach.call(menu.querySelectorAll('[data-license-value]'), function (b) {
+      var on = b.getAttribute('data-license-value') === String(sel.value);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+  function setOpen(on) {
+    menu.classList.toggle('hide', !on);
+    if (on) positionMenu();
+    trigger.setAttribute('aria-expanded', on ? 'true' : 'false');
+    box.classList.toggle('is-open', on);
+  }
+  trigger.addEventListener('click', function () { setOpen(menu.classList.contains('hide')); });
+  menu.addEventListener('click', function (e) {
+    var item = e.target.closest('[data-license-value]');
+    if (!item) return;
+    sel.value = item.getAttribute('data-license-value');
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    sync(); setOpen(false);
+  });
+  document.addEventListener('click', function (e) {
+    if (!box.contains(e.target) && !menu.contains(e.target)) setOpen(false);
+  });
+  window.addEventListener('resize', function () { if (!menu.classList.contains('hide')) positionMenu(); });
+  var sheet = document.getElementById('cb-compose-sheet');
+  if (sheet) sheet.addEventListener('scroll', function () {
+    if (!menu.classList.contains('hide')) positionMenu();
+  }, { passive: true });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !menu.classList.contains('hide')) setOpen(false);
+  });
+  sel.addEventListener('change', sync);
+  sync();
 })();
 </script>
 <script>
