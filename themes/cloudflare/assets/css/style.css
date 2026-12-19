@@ -3480,3 +3480,18 @@ html[data-theme="dark"] .cb-nav-sub { box-shadow: 0 12px 28px rgba(0, 0, 0, .45)
     border-color: transparent !important;
   }
 }
+
+/* 移动端筛选标签保持一排，超出部分横向滑动（覆盖早先的换行规则） */
+@media (max-width: 860px) {
+  .cb-card__header--tabs .cb-tabs {
+    flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+    white-space: nowrap; -webkit-overflow-scrolling: touch;
+    touch-action: pan-x; scrollbar-width: none;
+  }
+  .cb-card__header--tabs .cb-tabs::-webkit-scrollbar { display: none; }
+  .cb-card__header--tabs .cb-tab { flex: 0 0 auto; white-space: nowrap; }
+  /* 若后台启用了「排行榜」下拉，给滚动容器留出溢出空间，避免下拉被裁切 */
+  .cb-card__header--tabs .cb-tabs:has(.cb-tab-rank) {
+    padding-bottom: 120px; margin-bottom: -104px;
+  }
+}
