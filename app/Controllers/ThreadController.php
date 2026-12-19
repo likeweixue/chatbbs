@@ -155,19 +155,22 @@ class ThreadController extends BaseController
     private static function hasColumn(string $table, string $col): bool
     {
         static $cache = [];
-        $key = $table . '.' . $col;
-        if (!isset($cache[$key])) {
+        if (!isset($cache[$table])) {
+            // MySQL 不支持 `SHOW COLUMNS ... LIKE ?` 的原生预处理（prepare 就会 1064），
+            // 改为一次性取回列名在 PHP 侧比对，避免列检查恒为 false 导致字段被丢弃
+            $cache[$table] = [];
             try {
-                $row = \App\Core\Database::fetch(
-                    'SHOW COLUMNS FROM ' . \App\Core\Database::table($table) . ' LIKE ?',
-                    [$col]
+                $rows = \App\Core\Database::fetchAll(
+                    'SHOW COLUMNS FROM ' . \App\Core\Database::table($table)
                 );
-                $cache[$key] = (bool)$row;
+                foreach ($rows as $r) {
+                    $cache[$table][strtolower((string)($r['Field'] ?? ''))] = true;
+                }
             } catch (\Throwable $e) {
-                $cache[$key] = false;
+                $cache[$table] = [];
             }
         }
-        return $cache[$key];
+        return isset($cache[$table][strtolower($col)]);
     }
 
     /**

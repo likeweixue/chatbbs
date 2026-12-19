@@ -2173,16 +2173,16 @@ body.cb-single .cb-card__header--tabs .cb-header-actions { margin-right: 10px; }
 .cb-tag-picker__chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
 .cb-tag-picker__chips:empty { display: none; }
 .cb-tag-chip {
-  display: inline-flex; align-items: center; gap: 4px;
-  padding: 2px 4px 2px 9px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 3px 1px 7px; border-radius: 999px;
   background: color-mix(in srgb, var(--tag-color, #4D698E) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--tag-color, #4D698E) 35%, transparent);
-  color: var(--tag-color, #4D698E); font-size: 12px; line-height: 20px;
+  color: var(--tag-color, #4D698E); font-size: 11px; line-height: 17px;
 }
 .cb-tag-chip button {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
-  background: transparent; color: inherit; font-size: 14px; cursor: pointer;
+  width: 15px; height: 15px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: inherit; font-size: 12px; cursor: pointer;
 }
 .cb-tag-chip button:hover { background: color-mix(in srgb, var(--tag-color, #4D698E) 18%, transparent); }
 .cb-tag-picker__menu {

@@ -504,22 +504,33 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
 })();
 </script>
 <script>
-/* 标题颜色：输入框右侧圆形色块，点击直接选色；× 清除 */
+/* 标题颜色：输入框右侧圆形色块，点击直接选色；标题输入框实时预览当前颜色；× 清除 */
 (function () {
   var pick = document.getElementById('f-title-color-pick');
   var hidden = document.getElementById('f-title-color');
   var dot = document.getElementById('cb-title-color-dot');
   var clear = document.getElementById('f-title-color-clear');
+  var title = document.getElementById('f-title');
   if (!pick || !hidden) return;
-  pick.addEventListener('input', function () {
-    hidden.value = pick.value;
-    if (dot) dot.style.background = pick.value;
-    if (clear) clear.classList.add('show');
-  });
+  var initial = pick.value || '#52c41a';
+  function apply(color) {
+    hidden.value = color;
+    if (dot) dot.style.background = color;
+    if (title) title.style.color = color;
+    if (clear) clear.classList.toggle('show', !!color);
+  }
+  // 原生取色器选了与当前相同的颜色时 input 不一定触发，点击色块即采用当前色
+  pick.addEventListener('click', function () { apply(pick.value || initial); });
+  pick.addEventListener('input', function () { apply(pick.value || initial); });
+  pick.addEventListener('change', function () { apply(pick.value || initial); });
   if (clear) clear.addEventListener('click', function () {
     hidden.value = '';
+    if (title) title.style.color = '';
+    if (dot) dot.style.background = initial;
     clear.classList.remove('show');
   });
+  // 编辑已有颜色的帖子时，输入框内立即显示该颜色
+  if (hidden.value) apply(hidden.value);
 })();
 </script>
 <script>
