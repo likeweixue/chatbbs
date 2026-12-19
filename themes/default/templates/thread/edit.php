@@ -451,6 +451,8 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
     }
   });
   input.addEventListener('blur', function () { setTimeout(function () { menu.classList.add('hide'); }, 160); });
+  // 标签内嵌输入框后，点击输入区空白处也能继续输入
+  box.addEventListener('click', function (e) { if (e.target === box) input.focus(); });
   drawChips();
   drawMenu();
   menu.classList.add('hide');

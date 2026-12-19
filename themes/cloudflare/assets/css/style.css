@@ -3684,7 +3684,19 @@ body.cb-composing .cb-tabbar { display: none; }
 .cb-compose-sheet__publish:hover { background: var(--color-surface-alt); }
 .cb-compose-sheet__publish .cb-ico { width: 19px; height: 19px; }
 .cb-compose-sheet__body { padding-bottom: 4px; }
-.cb-compose .cb-tag-picker__chips { padding: 10px 16px 0; }
+/* 写作页标签：已选标签内嵌在输入框内，输入时不再把上方内容挤走 */
+.cb-compose .cb-tag-picker {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 10px 16px; border: 0; border-bottom: 1px solid var(--color-border);
+  background: transparent;
+}
+.cb-compose .cb-tag-picker__chips { display: contents; }
+.cb-compose .cb-tag-picker__chips:empty { display: none; }
+.cb-compose .cb-tag-picker #f-tag-input {
+  flex: 1 1 160px; min-width: 120px; width: auto;
+  padding: 0; border: 0; border-bottom: 0; border-radius: 0;
+  background: transparent; font-size: 15px; outline: none;
+}
 .cb-compose .cb-tag-picker__menu { left: 16px; right: 16px; }
 body.cb-editor-fullscreen .cb-compose-sheet,
 body.cb-editor-fullscreen .cb-compose-mask { display: none !important; }
