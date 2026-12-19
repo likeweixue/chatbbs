@@ -123,6 +123,9 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
 
       <?php if ($compose): ?>
         </div>
+        <div class="cb-compose-sheet__foot">
+          <button type="button" class="cb-compose-sheet__confirm" id="cb-compose-sheet-confirm"><?= L('确认设置') ?></button>
+        </div>
       </div>
       <?php endif; ?>
 
@@ -440,36 +443,43 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
 })();
 </script>
 <script>
-/* 发布按钮两阶段：首次点击从顶部滑下发布设置面板，再次点击提交表单 */
+/* 发布按钮两阶段：首次点击从顶部滑下发布设置面板，面板内确认后右上角「发布」可提交 */
 (function () {
   var btn = document.getElementById('btn-compose-publish');
   var sheet = document.getElementById('cb-compose-sheet');
   var mask = document.getElementById('cb-compose-mask');
   var close = document.getElementById('cb-compose-sheet-close');
+  var confirmBtn = document.getElementById('cb-compose-sheet-confirm');
   var form = document.getElementById('thread-form');
   if (!btn || !sheet || !form) return;
-  var open = false;
+  var ready = false;    // 已展开过设置，右上「发布」进入可提交态
+  var visible = false;  // 面板当前是否显示
   function toast(msg) { if (window.CB && window.CB.toast) window.CB.toast(window.cbT ? window.cbT(msg) : msg); }
-  function setOpen(on) {
-    open = on;
+  function setVisible(on) {
+    visible = on;
     sheet.classList.toggle('is-open', on);
     sheet.setAttribute('aria-hidden', on ? 'false' : 'true');
     if (mask) mask.classList.toggle('is-open', on);
-    btn.classList.toggle('is-ready', on);
     document.body.classList.toggle('cb-composing-sheet', on);
   }
+  function setReady(on) { ready = on; btn.classList.toggle('is-ready', on); }
   btn.addEventListener('click', function () {
-    if (!open) { setOpen(true); toast('请先确认发布设置，再点「发布」提交'); return; }
+    if (!ready) { setVisible(true); setReady(true); toast('请先确认发布设置，再点「发布」提交'); return; }
     if (form.requestSubmit) form.requestSubmit(); else form.submit();
   });
-  if (close) close.addEventListener('click', function () { setOpen(false); });
-  if (mask) mask.addEventListener('click', function () { setOpen(false); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && open) setOpen(false); });
-  // Ctrl+Enter / 底部按钮提交时，若设置面板未展开，先展开让用户确认
+  // 面板内的「确认设置」：收起面板，保持右上「发布」为可提交态
+  if (confirmBtn) confirmBtn.addEventListener('click', function () {
+    setVisible(false);
+    toast('设置已确认，点击右上角「发布」提交');
+  });
+  if (close) close.addEventListener('click', function () { setVisible(false); });
+  if (mask) mask.addEventListener('click', function () { setVisible(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && visible) setVisible(false); });
+  // Ctrl+Enter / 底部按钮提交时，若设置面板未展开，先滑下让用户确认
   form.addEventListener('submit', function (e) {
-    if (!open) {
+    if (!ready) {
       e.preventDefault();
-      setOpen(true);
+      setVisible(true); setReady(true);
       toast('已展开发布设置，确认后点击右上角「发布」');
     }
   });
