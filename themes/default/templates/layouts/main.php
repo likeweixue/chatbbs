@@ -74,7 +74,12 @@ $favicon = (string)config('site_favicon', '');
 <?php if ((int)config('rss_enable', 1) === 1): ?>
 <link rel="alternate" type="application/rss+xml" title="<?= h($siteName) ?> RSS" href="<?= h(url('rss')) ?>">
 <?php endif; ?>
-<link rel="stylesheet" href="<?= h(theme_asset('css/style.css') . '?v=' . CB_VERSION) ?>">
+<?php
+// CSS 内容变更时自动刷新浏览器 / CDN 缓存，无需改动版本号
+$cbCssFile = CB_THEME_DIR . '/' . \App\Core\View::theme() . '/assets/css/style.css';
+if (!is_file($cbCssFile)) { $cbCssFile = CB_THEME_DIR . '/default/assets/css/style.css'; }
+?>
+<link rel="stylesheet" href="<?= h(theme_asset('css/style.css') . '?v=' . CB_VERSION . '&cb=' . (int)@filemtime($cbCssFile)) ?>">
 <?php if (\App\Core\View::theme() === 'classic'): ?>
 <link rel="stylesheet" href="<?= h(theme_asset('css/skin-classic.css') . '?v=' . CB_VERSION) ?>">
 <?php endif; ?>
@@ -168,6 +173,11 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
         <span class="cb-drawer__title"><?= h($siteName) ?></span>
         <button class="cb-drawer__close" id="cb-drawer-close" type="button" aria-label="<?= L('关闭菜单') ?>"><?= cb_icon('close') ?></button>
       </div>
+
+      <form class="cb-search cb-drawer-search" action="<?= h(url('search')) ?>" method="get">
+        <input type="text" name="q" placeholder="<?= L('搜索…') ?>" autocomplete="off"
+               value="<?= h(\App\Core\Request::get('q', '')) ?>">
+      </form>
 
       <?php if ($noticeOn): ?>
         <div class="cb-notice-banner cb-notice-banner--drawer" data-notice-banner data-auto-close="<?= (int)$noticeAuto ?>"<?= $noticeStyle !== '' ? ' style="' . h($noticeStyle) . '"' : '' ?>>

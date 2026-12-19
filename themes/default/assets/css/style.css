@@ -175,6 +175,8 @@ html[data-theme="dark"] {
 .cb-nav { display: flex; align-items: center; gap: 2px; flex: 1; overflow-x: auto; scrollbar-width: none; }
 /* 左侧抽屉（移动端）内的标题栏，桌面端隐藏 */
 .cb-drawer__head { display: none; }
+/* 抽屉内搜索框（移动端专用），桌面端隐藏 */
+.cb-drawer-search.cb-search { display: none; }
 .cb-header__main { flex: 1; display: flex; align-items: center; gap: 16px; min-width: 0; }
 .cb-drawer-mask { display: none; }
 .cb-nav::-webkit-scrollbar { display: none; }
@@ -1068,6 +1070,7 @@ body.gateway-body { background: var(--color-bg); min-height: 100vh; }
     border-right: 1px solid var(--color-border);
     box-shadow: 4px 0 18px rgba(15, 23, 42, .18);
     overflow-y: auto; -webkit-overflow-scrolling: touch;
+    scrollbar-width: none; -ms-overflow-style: none;
     transform: translateX(-102%);
     transition: transform .26s cubic-bezier(.4, 0, .2, 1);
     visibility: hidden;
@@ -1092,11 +1095,11 @@ body.gateway-body { background: var(--color-bg); min-height: 100vh; }
   .cb-drawer__title { font-size: 15px; font-weight: 700; }
   .cb-drawer__close {
     display: inline-flex; align-items: center; justify-content: center;
-    width: 34px; height: 34px; border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm); background: var(--color-surface);
+    width: 34px; height: 34px; border: 0; border-radius: 0;
+    background: transparent;
     color: var(--color-text-sub); cursor: pointer;
   }
-  .cb-drawer__close:hover { color: var(--color-danger); border-color: var(--color-danger); }
+  .cb-drawer__close:hover { color: var(--color-danger); }
 
   .cb-nav {
     display: flex; flex-direction: column; align-items: stretch; gap: 0;
@@ -1107,10 +1110,23 @@ body.gateway-body { background: var(--color-bg); min-height: 100vh; }
   .cb-nav a:last-child { border-bottom: none; }
   .cb-nav a:hover { background: var(--color-surface-alt); }
 
+  /* 抽屉不显示滚动条（进度条） */
+  .cb-header__main::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+  /* 搜索框上移到标题栏正下方 */
+  .cb-drawer-search.cb-search {
+    display: flex; order: 0; justify-content: flex-start;
+    padding: 12px 16px; border-bottom: 1px solid var(--color-border);
+  }
+  .cb-drawer-search.cb-search input,
+  .cb-drawer-search.cb-search input:focus { width: 100%; }
+
   .cb-header__right {
     order: 3; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
     padding: 14px 16px 0; width: 100%;
   }
+  /* 抽屉底部的原搜索框隐藏，避免重复 */
+  .cb-header__right > .cb-search { display: none; }
   /* 抽屉内按钮不参与压缩，避免「登录 / 注册」被挤成一字一行的竖排 */
   .cb-header__right > .cb-btn { flex: 0 0 auto; }
   .cb-header__right .cb-search { width: 100%; justify-content: flex-start; }
