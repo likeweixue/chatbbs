@@ -450,7 +450,6 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
   if (!btn || !sheet || !form) return;
   var ready = false;    // 已展开过设置，右上「发布」进入可提交态
   var visible = false;  // 面板当前是否显示
-  function toast(msg) { if (window.CB && window.CB.toast) window.CB.toast(window.cbT ? window.cbT(msg) : msg); }
   function setVisible(on) {
     visible = on;
     sheet.classList.toggle('is-open', on);
@@ -462,7 +461,7 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
   function submitForm() { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
   btn.addEventListener('click', function () {
     // 面板收起后再次点击可重新展开设置；面板展开时该按钮被面板覆盖
-    if (!visible) { setVisible(true); setReady(true); toast('请先确认发布设置，再点面板右上角纸飞机提交'); return; }
+    if (!visible) { setVisible(true); setReady(true); return; }
     submitForm();
   });
   // 面板头部的纸飞机图标：确认设置并直接提交
@@ -477,7 +476,6 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
     if (!ready) {
       e.preventDefault();
       setVisible(true); setReady(true);
-      toast('已展开发布设置，确认后点击右上角「发布」');
     }
   });
 })();

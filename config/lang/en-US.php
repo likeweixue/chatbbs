@@ -567,9 +567,4 @@ return [
     '设置标题颜色'             => 'Set title color',
     '清除标题颜色'             => 'Clear title color',
     '付费面板'                 => 'Paid content',
-    '请先确认发布设置，再点「发布」提交' => 'Review the publish options, then tap Publish',
-    '请先确认发布设置，再点面板右上角纸飞机提交' => 'Review the publish options, then tap the paper plane',
-    '确认设置'                 => 'Confirm options',
-    '设置已确认，点击右上角「发布」提交' => 'Options confirmed; tap Publish to submit',
-    '已展开发布设置，确认后点击右上角「发布」' => 'Publish options expanded; tap Publish to submit',
 ];
