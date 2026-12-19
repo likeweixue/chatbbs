@@ -1127,6 +1127,8 @@ body.gateway-body { background: var(--color-bg); min-height: 100vh; }
   }
   /* 抽屉底部的原搜索框隐藏，避免重复 */
   .cb-header__right > .cb-search { display: none; }
+  /* 移动端不需要布局 / 侧栏控制按钮 */
+  .cb-layout-menu, #btn-sidebar-toggle, #btn-sidebar-side { display: none; }
   /* 抽屉内按钮不参与压缩，避免「登录 / 注册」被挤成一字一行的竖排 */
   .cb-header__right > .cb-btn { flex: 0 0 auto; }
   .cb-header__right .cb-search { width: 100%; justify-content: flex-start; }
