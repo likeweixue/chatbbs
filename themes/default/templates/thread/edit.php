@@ -87,7 +87,7 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
       <div class="cb-compose-sheet" id="cb-compose-sheet" aria-hidden="true">
         <div class="cb-compose-sheet__head">
           <span><?= L('更多发布设置') ?></span>
-          <button type="button" class="cb-compose-sheet__close" id="cb-compose-sheet-close" aria-label="<?= L('关闭') ?>"><?= cb_icon('close') ?></button>
+          <button type="button" class="cb-compose-sheet__publish" id="cb-compose-sheet-publish" aria-label="<?= L('发布') ?>" title="<?= L('发布') ?>"><?= cb_icon('send') ?></button>
         </div>
         <div class="cb-compose-sheet__body">
       <?php endif; ?>
@@ -122,9 +122,6 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
       </div>
 
       <?php if ($compose): ?>
-        </div>
-        <div class="cb-compose-sheet__foot">
-          <button type="button" class="cb-compose-sheet__confirm" id="cb-compose-sheet-confirm"><?= L('确认设置') ?></button>
         </div>
       </div>
       <?php endif; ?>
@@ -443,13 +440,12 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
 })();
 </script>
 <script>
-/* 发布按钮两阶段：首次点击从顶部滑下发布设置面板，面板内确认后右上角「发布」可提交 */
+/* 发布按钮两阶段：首次点击从顶部滑下发布设置面板，面板内纸飞机图标提交 */
 (function () {
   var btn = document.getElementById('btn-compose-publish');
   var sheet = document.getElementById('cb-compose-sheet');
   var mask = document.getElementById('cb-compose-mask');
-  var close = document.getElementById('cb-compose-sheet-close');
-  var confirmBtn = document.getElementById('cb-compose-sheet-confirm');
+  var sheetPublish = document.getElementById('cb-compose-sheet-publish');
   var form = document.getElementById('thread-form');
   if (!btn || !sheet || !form) return;
   var ready = false;    // 已展开过设置，右上「发布」进入可提交态
@@ -463,16 +459,17 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
     document.body.classList.toggle('cb-composing-sheet', on);
   }
   function setReady(on) { ready = on; btn.classList.toggle('is-ready', on); }
+  function submitForm() { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
   btn.addEventListener('click', function () {
-    if (!ready) { setVisible(true); setReady(true); toast('请先确认发布设置，再点「发布」提交'); return; }
-    if (form.requestSubmit) form.requestSubmit(); else form.submit();
+    // 面板收起后再次点击可重新展开设置；面板展开时该按钮被面板覆盖
+    if (!visible) { setVisible(true); setReady(true); toast('请先确认发布设置，再点面板右上角纸飞机提交'); return; }
+    submitForm();
   });
-  // 面板内的「确认设置」：收起面板，保持右上「发布」为可提交态
-  if (confirmBtn) confirmBtn.addEventListener('click', function () {
-    setVisible(false);
-    toast('设置已确认，点击右上角「发布」提交');
+  // 面板头部的纸飞机图标：确认设置并直接提交
+  if (sheetPublish) sheetPublish.addEventListener('click', function () {
+    setReady(true); setVisible(false); submitForm();
   });
-  if (close) close.addEventListener('click', function () { setVisible(false); });
+  // 点击面板以下（其它区域）自动收起
   if (mask) mask.addEventListener('click', function () { setVisible(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && visible) setVisible(false); });
   // Ctrl+Enter / 底部按钮提交时，若设置面板未展开，先滑下让用户确认

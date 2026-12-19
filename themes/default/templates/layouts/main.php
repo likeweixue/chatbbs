@@ -388,7 +388,7 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
     </div>
 
     <?php if ($composing): ?>
-      <button type="button" class="cb-header__publish cb-compose-publish" id="btn-compose-publish"><?= L('发布') ?></button>
+      <button type="button" class="cb-header__publish cb-compose-publish" id="btn-compose-publish" aria-label="<?= L('发布') ?>" title="<?= L('发布') ?>"><?= cb_icon('send') ?></button>
     <?php else: ?>
     <a class="cb-header__publish" href="<?= h(url('thread/create')) ?>" aria-label="<?= L('发布主题') ?>" title="<?= L('发布主题') ?>">
       <?= cb_icon('edit') ?>
