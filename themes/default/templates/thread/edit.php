@@ -37,7 +37,7 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
       <?= csrf_field() ?>
 
       <!-- 板块与标签常驻写作主区域，标签紧跟板块下方 -->
-      <div class="cb-form-item cb-form-item--compact">
+      <div class="cb-form-item cb-form-item--compact<?= $compose ? ' cb-forum-picker' : '' ?>"<?= $compose ? ' data-forum-picker' : '' ?>>
         <select class="cb-select" id="f-forum" name="forum_id" required>
           <option value="" disabled <?= (int)$forum_id === 0 ? 'selected' : '' ?>>请选择你发帖的板块…</option>
           <?php foreach ($forums as $cat): ?>
@@ -51,6 +51,13 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
             </optgroup>
           <?php endforeach; ?>
         </select>
+        <?php if ($compose): ?>
+        <button type="button" class="cb-forum-picker__trigger" id="cb-forum-trigger" aria-haspopup="listbox" aria-expanded="false">
+          <span class="cb-forum-picker__label" id="cb-forum-label"></span>
+          <span class="cb-forum-picker__arrow" aria-hidden="true">▾</span>
+        </button>
+        <div class="cb-forum-picker__menu hide" id="cb-forum-menu" role="listbox"></div>
+        <?php endif; ?>
       </div>
 
       <div class="cb-form-item cb-form-item--compact">
@@ -466,5 +473,85 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
       toast('已展开发布设置，确认后点击右上角「发布」');
     }
   });
+})();
+</script>
+
+<script>
+/* 板块选择：与标签建议菜单一致的白色浮层，替代原生 select 下拉 */
+(function () {
+  var box = document.querySelector('[data-forum-picker]');
+  if (!box) return;
+  var sel = document.getElementById('f-forum');
+  var trigger = document.getElementById('cb-forum-trigger');
+  var label = document.getElementById('cb-forum-label');
+  var menu = document.getElementById('cb-forum-menu');
+  if (!sel || !trigger || !label || !menu) return;
+  // 原生 required 会抢先弹出浏览器气泡，这里交由浮层自行校验
+  sel.required = false;
+  var placeholder = '';
+  var first = sel.querySelector('option[value=""]');
+  if (first) placeholder = first.textContent.trim();
+
+  function addItem(text, value, disabled) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cb-forum-picker__item';
+    b.setAttribute('role', 'option');
+    b.setAttribute('data-forum-value', value);
+    b.textContent = text;
+    if (disabled) { b.disabled = true; b.classList.add('is-disabled'); }
+    if (value !== '' && String(sel.value) === value) {
+      b.classList.add('on'); b.setAttribute('aria-selected', 'true');
+    }
+    menu.appendChild(b);
+  }
+  Array.prototype.forEach.call(sel.children, function (node) {
+    if (node.tagName === 'OPTGROUP') {
+      var g = document.createElement('div');
+      g.className = 'cb-forum-picker__group';
+      g.textContent = node.getAttribute('label') || '';
+      menu.appendChild(g);
+      Array.prototype.forEach.call(node.children, function (o) {
+        if (o.tagName === 'OPTION') addItem(o.textContent.trim(), o.value, o.disabled);
+      });
+    } else if (node.tagName === 'OPTION' && node.value !== '') {
+      addItem(node.textContent.trim(), node.value, node.disabled);
+    }
+  });
+
+  function sync() {
+    var o = sel.options[sel.selectedIndex];
+    var text = (o && sel.value) ? o.textContent.trim() : '';
+    label.textContent = text || placeholder;
+    label.classList.toggle('is-placeholder', !text);
+    Array.prototype.forEach.call(menu.querySelectorAll('[data-forum-value]'), function (b) {
+      var on = b.getAttribute('data-forum-value') !== '' && b.getAttribute('data-forum-value') === String(sel.value);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+  function setOpen(on) {
+    menu.classList.toggle('hide', !on);
+    trigger.setAttribute('aria-expanded', on ? 'true' : 'false');
+    box.classList.toggle('is-open', on);
+  }
+  trigger.addEventListener('click', function () { setOpen(menu.classList.contains('hide')); });
+  menu.addEventListener('click', function (e) {
+    var item = e.target.closest('[data-forum-value]');
+    if (!item || item.disabled) return;
+    sel.value = item.getAttribute('data-forum-value');
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    sync(); setOpen(false);
+  });
+  document.addEventListener('click', function (e) { if (!box.contains(e.target)) setOpen(false); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !menu.classList.contains('hide')) setOpen(false);
+  });
+  sel.addEventListener('change', sync);
+  // 发布时若未选板块，展开面板提示（原生 required 校验前给出可定位的浮层）
+  document.getElementById('thread-form').addEventListener('submit', function (e) {
+    if (!sel.value) { e.preventDefault(); e.stopImmediatePropagation(); setOpen(true); trigger.focus(); }
+  }, true);
+  sync();
 })();
 </script>

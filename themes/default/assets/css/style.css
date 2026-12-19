@@ -3108,3 +3108,42 @@ body.cb-editor-fullscreen .cb-compose-mask { display: none !important; }
 @media (max-width: 480px) {
   .cb-compose.cb-card--editor { margin-left: -10px; margin-right: -10px; }
 }
+
+/* ---------- 板块选择：与标签建议菜单一致的白色浮层 ---------- */
+.cb-forum-picker { position: relative; }
+/* 原生 select 仅用于表单提交与校验，视觉上隐藏 */
+.cb-forum-picker > select.cb-select {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  opacity: 0; pointer-events: none; padding: 0; border: 0; z-index: 0;
+}
+.cb-forum-picker__trigger {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--color-border);
+  border-radius: 0; background: transparent; color: var(--color-text);
+  font-size: 15px; text-align: left; cursor: pointer;
+}
+.cb-forum-picker__trigger:hover { color: var(--color-primary); }
+.cb-forum-picker__label {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cb-forum-picker__label.is-placeholder { color: var(--color-text-muted); }
+.cb-forum-picker__arrow { flex: 0 0 auto; color: var(--color-text-sub); font-size: 14px; transition: transform .2s; }
+.cb-forum-picker.is-open .cb-forum-picker__arrow { transform: rotate(180deg); }
+.cb-forum-picker__menu {
+  position: absolute; left: 16px; right: 16px; top: calc(100% + 5px); z-index: 90;
+  max-height: 300px; overflow-y: auto; padding: 5px;
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.cb-forum-picker__group { padding: 8px 10px 5px; color: var(--color-text-muted); font-size: 12px; font-weight: 600; }
+.cb-forum-picker__item {
+  display: flex; align-items: center; width: 100%; padding: 8px 10px;
+  border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--color-text-sub); text-align: left; font-size: 13px; cursor: pointer;
+}
+.cb-forum-picker__item:hover { background: var(--color-surface-alt); color: var(--color-text); }
+.cb-forum-picker__item.on { color: var(--color-primary); font-weight: 600; background: var(--color-primary-light); }
+.cb-forum-picker__item.is-disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 480px) {
+  .cb-forum-picker__menu { left: 10px; right: 10px; }
+}
