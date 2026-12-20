@@ -3007,18 +3007,32 @@ body.cb-composing .cb-compose-exit { display: flex; }
 .cb-compose-exit .cb-ico { width: 20px; height: 20px; }
 body.cb-composing .cb-header__publish {
   display: inline-flex; align-items: center; justify-content: center;
-  order: 3; margin-left: auto; width: 36px; height: 36px;
+  order: 3; margin-left: 0; width: 36px; height: 36px;
   padding: 0; border: 0; border-radius: var(--radius-sm);
-  background: transparent; color: var(--color-text-sub); cursor: pointer;
+  background: transparent; color: var(--cb-header-text, var(--color-text)); cursor: pointer;
 }
 body.cb-composing .cb-header__publish .cb-ico { width: 20px; height: 20px; }
 body.cb-composing .cb-header__publish:hover { color: var(--color-primary); }
-body.cb-composing .cb-header__publish.is-ready { background: var(--color-primary); color: #fff; }
+body.cb-composing .cb-header__publish.is-ready { background: transparent; color: var(--cb-header-text, var(--color-text)); }
+/* 写作态顶栏右侧工具：全屏 / 简洁模式紧挨发布按钮左侧 */
+.cb-compose-tools { order: 2; margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.cb-compose-tools .cb-icon-btn,
+.cb-compose-tools .cb-compose-mode {
+  border: 0; background: transparent; color: var(--cb-header-text, var(--color-text));
+}
+.cb-compose-tools .cb-icon-btn:hover,
+.cb-compose-tools .cb-compose-mode:hover { color: var(--color-primary); background: transparent; }
+.cb-compose-tools .cb-compose-mode {
+  height: 32px; padding: 0 8px; font-size: 13px; cursor: pointer; white-space: nowrap;
+}
 body.cb-composing .cb-tabbar { display: none; }
 
 /* ---------- 写作卡片：无边框、横线抵到边 ---------- */
-.cb-compose.cb-card--editor { border-radius: 0; }
+.cb-compose.cb-card--editor { border-radius: 0; min-height: calc(100vh - var(--header-height)); }
+body.cb-composing .cb-main { padding-bottom: 0; }
 .cb-compose .cb-card__body { padding: 0; }
+.cb-compose-draft-tip { transition: opacity .3s ease, transform .3s ease; }
+.cb-compose-draft-tip.is-hiding { opacity: 0; transform: translateY(-4px); }
 .cb-compose .cb-form-item { margin-bottom: 0; }
 .cb-compose .cb-form-item--compact .cb-input,
 .cb-compose .cb-form-item--compact .cb-select {
@@ -3089,7 +3103,7 @@ body.cb-composing .cb-tabbar { display: none; }
 .cb-compose-mask.is-open { opacity: 1; visibility: visible; }
 .cb-compose-sheet {
   position: fixed; left: 0; right: 0; top: 0; z-index: 400;
-  max-height: 70vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  max-height: 86vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
   background: var(--color-surface); border-bottom: 1px solid var(--color-border);
   box-shadow: 0 12px 30px rgba(15, 23, 42, .18);
   transform: translateY(-115%); visibility: hidden;
@@ -3144,6 +3158,8 @@ body.cb-editor-fullscreen .cb-compose-mask { display: none !important; }
 
 /* ---------- 板块选择：与标签建议菜单一致的白色浮层 ---------- */
 .cb-forum-picker { position: relative; }
+/* 发布设置面板内的浮层挂到 body 后固定定位，避免被滚动区裁切 */
+.cb-picker-menu--fixed { position: fixed !important; z-index: 450 !important; }
 /* 原生 select 仅用于表单提交与校验，视觉上隐藏 */
 .cb-forum-picker > select.cb-select {
   position: absolute; left: 0; top: 0; width: 100%; height: 100%;

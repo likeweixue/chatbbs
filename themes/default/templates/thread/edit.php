@@ -29,14 +29,25 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
   <?php if (!$compose): ?><div class="cb-card__header"><?= L('编辑主题') ?></div><?php endif; ?>
   <div class="cb-card__body">
     <?php if (!$isEdit && $draft): ?>
-      <div class="cb-alert info" style="margin-bottom:12px">已恢复自动保存的草稿（<?= h(format_date((string)($draft['updated_at'] ?? $draft['created_at'] ?? ''))) ?>），继续编辑或直接发布即可。</div>
+      <div class="cb-alert info cb-compose-draft-tip" id="cb-draft-restored" style="margin-bottom:12px">已恢复自动保存的草稿（<?= h(format_date((string)($draft['updated_at'] ?? $draft['created_at'] ?? ''))) ?>），继续编辑或直接发布即可。</div>
     <?php endif; ?>
     <form id="thread-form" class="cb-thread-form<?= $compose ? ' cb-compose-form' : '' ?>" method="post"
           action="<?= h($isEdit ? url('thread/' . $thread['id'] . '/edit') : url('thread/create')) ?>"
           data-thread-id="<?= $isEdit ? (int)$thread['id'] : 0 ?>">
       <?= csrf_field() ?>
 
-      <!-- 板块与标签常驻写作主区域，标签紧跟板块下方 -->
+      <?php if ($compose): ?>
+      <!-- 更多发布设置：首次点击右上角「发布」时从顶部滑下，板块 / 标签也收进这里 -->
+      <div class="cb-compose-mask" id="cb-compose-mask"></div>
+      <div class="cb-compose-sheet" id="cb-compose-sheet" aria-hidden="true">
+        <div class="cb-compose-sheet__head">
+          <span><?= L('更多发布设置') ?></span>
+          <button type="button" class="cb-compose-sheet__publish" id="cb-compose-sheet-publish" aria-label="<?= L('发布') ?>" title="<?= L('发布') ?>"><?= cb_icon('send') ?></button>
+        </div>
+        <div class="cb-compose-sheet__body">
+      <?php endif; ?>
+
+      <!-- 板块与标签收进发布设置面板；编辑页仍保留在正文上方 -->
       <div class="cb-form-item cb-form-item--compact<?= $compose ? ' cb-forum-picker' : '' ?>"<?= $compose ? ' data-forum-picker' : '' ?>>
         <select class="cb-select" id="f-forum" name="forum_id" required>
           <option value="" disabled <?= (int)$forum_id === 0 ? 'selected' : '' ?>>请选择你发帖的板块…</option>
@@ -81,16 +92,6 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
       </div>
 
 
-      <?php if ($compose): ?>
-      <!-- 更多发布设置：首次点击右上角「发布」时从顶部滑下，下面留给正文 / 手机截屏 -->
-      <div class="cb-compose-mask" id="cb-compose-mask"></div>
-      <div class="cb-compose-sheet" id="cb-compose-sheet" aria-hidden="true">
-        <div class="cb-compose-sheet__head">
-          <span><?= L('更多发布设置') ?></span>
-          <button type="button" class="cb-compose-sheet__publish" id="cb-compose-sheet-publish" aria-label="<?= L('发布') ?>" title="<?= L('发布') ?>"><?= cb_icon('send') ?></button>
-        </div>
-        <div class="cb-compose-sheet__body">
-      <?php endif; ?>
       <div class="cb-form-item">
         <label class="cb-checkbox">
           <input type="checkbox" name="anonymous" value="1" <?= !empty($thread['anonymous']) ? 'checked' : '' ?>> <?= L('匿名发布') ?>
@@ -150,6 +151,7 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
       </div>
 
       <div class="cb-form-item cb-form-item--editor">
+        <?php if (!$compose): ?>
         <div class="flex justify-between items-center" style="margin-bottom:6px">
           <label style="margin:0"><?= L('正文') ?></label>
           <div class="flex gap-8 items-center">
@@ -157,6 +159,7 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
             <a class="cb-btn sm" id="btn-thread-mode" href="javascript:void(0)"><?= L('高级模式') ?></a>
           </div>
         </div>
+        <?php endif; ?>
 
         <!-- 简洁模式 -->
         <div id="thread-simple">
@@ -321,6 +324,12 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
   var chips = box.querySelector('[data-tag-chips]');
   var menu = box.querySelector('[data-tag-menu]');
   if (!hidden || !input || !chips || !menu) return;
+  var sheet = document.getElementById('cb-compose-sheet');
+  // 发布设置面板带滚动区，浮层挂到 body 上并固定定位，避免被面板裁切
+  if (sheet) {
+    document.body.appendChild(menu);
+    menu.classList.add('cb-picker-menu--fixed');
+  }
   var options = [];
   var selected = [];
   try { options = JSON.parse(box.getAttribute('data-options') || '[]') || []; } catch (e) { options = []; }
@@ -338,6 +347,18 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
   function colorOf(name) {
     var o = find(name);
     return o && o.color ? o.color : '#4D698E';
+  }
+  function positionMenu() {
+    if (!sheet) return;
+    var r = box.getBoundingClientRect();
+    var inset = window.innerWidth <= 480 ? 10 : 16;
+    menu.style.left = (r.left + inset) + 'px';
+    menu.style.width = Math.max(120, r.width - inset * 2) + 'px';
+    menu.style.top = (r.bottom + 5) + 'px';
+    var h = menu.offsetHeight;
+    if (r.bottom + 5 + h > window.innerHeight && r.top - h - 5 > 0) {
+      menu.style.top = Math.max(8, r.top - h - 5) + 'px';
+    }
   }
   function sync() {
     hidden.value = selected.join(',');
@@ -399,6 +420,7 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
       menu.appendChild(tip);
     }
     menu.classList.remove('hide');
+    positionMenu();
   }
   function add(name) {
     name = String(name || '').trim().replace(/^#+/, '');
@@ -453,6 +475,10 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
   input.addEventListener('blur', function () { setTimeout(function () { menu.classList.add('hide'); }, 160); });
   // 标签内嵌输入框后，点击输入区空白处也能继续输入
   box.addEventListener('click', function (e) { if (e.target === box) input.focus(); });
+  if (sheet) sheet.addEventListener('scroll', function () {
+    if (!menu.classList.contains('hide')) positionMenu();
+  }, { passive: true });
+  window.addEventListener('resize', function () { if (!menu.classList.contains('hide')) positionMenu(); });
   drawChips();
   drawMenu();
   menu.classList.add('hide');
@@ -534,6 +560,17 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
 })();
 </script>
 <script>
+/* 草稿恢复提示：显示 5 秒后自动淡出，避免一直占着写作区顶部 */
+(function () {
+  var tip = document.getElementById('cb-draft-restored');
+  if (!tip) return;
+  setTimeout(function () {
+    tip.classList.add('is-hiding');
+    setTimeout(function () { if (tip.parentNode) tip.parentNode.removeChild(tip); }, 320);
+  }, 5000);
+})();
+</script>
+<script>
 /* 发布按钮两阶段：首次点击从顶部滑下发布设置面板，面板内纸飞机图标提交 */
 (function () {
   var btn = document.getElementById('btn-compose-publish');
@@ -550,6 +587,8 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
     sheet.setAttribute('aria-hidden', on ? 'false' : 'true');
     if (mask) mask.classList.toggle('is-open', on);
     document.body.classList.toggle('cb-composing-sheet', on);
+    // 面板滑入/滑出后，挂到 body 的板块 / 标签 / 许可证浮层需要重新定位
+    window.dispatchEvent(new Event('resize'));
   }
   function setReady(on) { ready = on; btn.classList.toggle('is-ready', on); }
   function submitForm() { if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
@@ -585,11 +624,29 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
   var label = document.getElementById('cb-forum-label');
   var menu = document.getElementById('cb-forum-menu');
   if (!sel || !trigger || !label || !menu) return;
+  var sheet = document.getElementById('cb-compose-sheet');
+  // 发布设置面板带滚动区，浮层挂到 body 上并固定定位，避免被面板裁切
+  if (sheet) {
+    document.body.appendChild(menu);
+    menu.classList.add('cb-picker-menu--fixed');
+  }
   // 原生 required 会抢先弹出浏览器气泡，这里交由浮层自行校验
   sel.required = false;
   var placeholder = '';
   var first = sel.querySelector('option[value=""]');
   if (first) placeholder = first.textContent.trim();
+
+  function positionMenu() {
+    var r = trigger.getBoundingClientRect();
+    var inset = window.innerWidth <= 480 ? 10 : 16;
+    menu.style.left = (r.left + inset) + 'px';
+    menu.style.width = Math.max(120, r.width - inset * 2) + 'px';
+    menu.style.top = (r.bottom + 5) + 'px';
+    var h = menu.offsetHeight;
+    if (r.bottom + 5 + h > window.innerHeight && r.top - h - 5 > 0) {
+      menu.style.top = Math.max(8, r.top - h - 5) + 'px';
+    }
+  }
 
   function addItem(text, value, disabled) {
     var b = document.createElement('button');
@@ -631,6 +688,7 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
   }
   function setOpen(on) {
     menu.classList.toggle('hide', !on);
+    if (on) positionMenu();
     trigger.setAttribute('aria-expanded', on ? 'true' : 'false');
     box.classList.toggle('is-open', on);
   }
@@ -647,9 +705,13 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
     if (e.key === 'Escape' && !menu.classList.contains('hide')) setOpen(false);
   });
   sel.addEventListener('change', sync);
+  if (sheet) sheet.addEventListener('scroll', function () {
+    if (!menu.classList.contains('hide')) positionMenu();
+  }, { passive: true });
+  window.addEventListener('resize', function () { if (!menu.classList.contains('hide')) positionMenu(); });
   // 发布时若未选板块，展开面板提示（原生 required 校验前给出可定位的浮层）
   document.getElementById('thread-form').addEventListener('submit', function (e) {
-    if (!sel.value) { e.preventDefault(); e.stopImmediatePropagation(); setOpen(true); trigger.focus(); }
+    if (!sel.value) { e.preventDefault(); setOpen(true); trigger.focus(); }
   }, true);
   sync();
 })();
