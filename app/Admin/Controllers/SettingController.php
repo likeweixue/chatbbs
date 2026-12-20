@@ -308,6 +308,14 @@ class SettingController extends BaseAdmin
                 ['name' => 'say_on_home', 'label' => '首页展示说说', 'type' => 'switch'],
                 ['name' => 'recommend_enable', 'label' => '启用推荐/避雷', 'type' => 'switch'],
                 ['name' => 'checkin_enable', 'label' => '启用签到', 'type' => 'switch'],
+                ['name' => 'shop_enable', 'label' => '启用商城', 'type' => 'switch',
+                    'tip' => '关闭后前台不显示商城菜单入口，访问 /shops 会提示未启用'],
+                ['name' => 'blog_enable', 'label' => '启用博客', 'type' => 'switch',
+                    'tip' => '关闭后前台不显示博客菜单入口，访问 /blog 会提示未启用'],
+                ['name' => 'circle_enable', 'label' => '启用圈子', 'type' => 'switch',
+                    'tip' => '关闭后前台不显示圈子菜单入口，访问 /circles 会提示未启用'],
+                ['name' => 'wiki_enable', 'label' => '启用维基', 'type' => 'switch',
+                    'tip' => '关闭后前台不显示维基菜单入口，访问 /wiki 会提示未启用'],
                 ['name' => 'reply_preview_count', 'label' => '楼层回复默认展示条数', 'type' => 'number',
                     'tip' => '帖子详情页每层楼下的"楼中楼"回复默认显示几条，超出的部分由"展开其余 N 条回复"按钮展开（例如填 5，则第 6 条起需要展开）'],
                 ['name' => 'editor_default_mode', 'label' => '编辑器默认模式', 'type' => 'select',
@@ -332,6 +340,7 @@ class SettingController extends BaseAdmin
         $switches = [
             'thread_audit', 'allow_user_tag', 'say_enable', 'say_audit', 'say_allow_image',
             'say_allow_comment', 'say_allow_like', 'say_on_home', 'recommend_enable', 'checkin_enable',
+            'shop_enable', 'blog_enable', 'circle_enable', 'wiki_enable',
             'chat_enable', 'lan_enable', 'lan_discover_default',
         ];
         $data = [];

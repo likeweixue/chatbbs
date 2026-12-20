@@ -46,6 +46,52 @@ class Schema
      */
     private static function upgradeSettings(): void
     {
+        // RC49：横幅默认开启并填默认文案；老站数据库里已存空字符串，需补写覆盖默认值
+        if ((int)Settings::get('migration_rc49_banner_default', 0) !== 1) {
+            try {
+                if (trim((string)Settings::get('notice_banner_title', '')) === '') {
+                    Settings::set('notice_banner_title', '欢迎来到 ChatBBS！');
+                }
+                if (trim((string)Settings::get('notice_banner_text', '')) === '') {
+                    Settings::set('notice_banner_text', '欢迎回到 ChatBBS，祝你玩得开心！');
+                }
+                Settings::set('notice_banner_enable', '1');
+            } catch (\Throwable $e) {
+                Logger::error('RC49 横幅默认文案迁移失败：' . $e->getMessage());
+            }
+            Settings::set('migration_rc49_banner_default', 1);
+        }
+
+        // RC49：导航「导读」改名为「帖子」，并默认设为首页（覆盖旧版把「板块」设为首页的设置）
+        if ((int)Settings::get('migration_rc49_post_home', 0) !== 1) {
+            try {
+                Database::query(
+                    'UPDATE ' . Database::table('menus') . " SET title = '帖子' WHERE title = '导读'"
+                );
+                $postId = (int)Database::value(
+                    'SELECT id FROM ' . Database::table('menus') . " WHERE title = '帖子' AND url IN ('/guide','/') ORDER BY id LIMIT 1",
+                    [],
+                    0
+                );
+                if ($postId > 0) {
+                    Settings::set('home_menu_id', (string)$postId);
+                }
+            } catch (\Throwable $e) {
+                Logger::error('RC49 帖子菜单改名/首页迁移失败：' . $e->getMessage());
+            }
+            Settings::set('migration_rc49_post_home', 1);
+        }
+
+        // RC49：扩展模块（商城 / 博客 / 圈子 / 维基）默认关闭——老站若没有该键则显式写入 0
+        if ((int)Settings::get('migration_rc49_module_defaults', 0) !== 1) {
+            foreach (['shop_enable', 'blog_enable', 'circle_enable', 'wiki_enable'] as $modKey) {
+                if (Settings::get($modKey, null) === null) {
+                    Settings::set($modKey, '0');
+                }
+            }
+            Settings::set('migration_rc49_module_defaults', 1);
+        }
+
         if ((int)Settings::get('migration_beta23_tabs', 0) !== 1) {
             $items = json_decode((string)Settings::get('thread_tabs', ''), true);
             if (is_array($items)) {

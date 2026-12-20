@@ -3759,3 +3759,33 @@ body.cb-editor-fullscreen .cb-compose-mask { display: none !important; }
 @media (max-width: 480px) {
   .cb-forum-picker__menu { left: 10px; right: 10px; }
 }
+
+
+/* ==========================================================================
+   移动端布局与 PC 端解耦：无论后台/用户把布局切成哪一种，窄视口下都按
+   双栏移动端的固定表现渲染，不显示三栏（island）专属的导航 / 标签 / 拖拽条。
+   服务端已按 UA 强制移动端使用 classic，这里再按视口宽度兜底一层。
+   ========================================================================== */
+@media (max-width: 860px) {
+  /* 三栏专属 DOM 一律隐藏，避免 PC 切三栏后移动端凭空多出内容 */
+  body.cb-island .cb-island-tabs,
+  body.cb-island .cb-drawer__island,
+  body.cb-island .cb-island-resizer,
+  body.cb-island .cb-island-resizer--aside,
+  body.cb-island .cb-island-sidebar { display: none !important; }
+  /* 顶栏三栏开关按钮在移动端也不显示 */
+  body.cb-island #island-nav-toggle,
+  body.cb-island #island-nav-side { display: none !important; }
+  /* 主区回到双栏移动端的单列表现 */
+  body.cb-island .cb-main.cb-main--island,
+  body.cb-island .cb-main.cb-main--island.island-side-right,
+  body.cb-island .cb-main.cb-main--island.island-primary-hidden,
+  body.cb-island .cb-main.cb-main--island.island-aside-hidden,
+  body.cb-island .cb-main.cb-main--island.island-primary-hidden.island-aside-hidden {
+    display: block;
+    grid-template-columns: 1fr;
+    grid-template-areas: none;
+    min-height: 0;
+    background: transparent;
+  }
+}

@@ -16,7 +16,7 @@ class ShopController extends BaseController
 {
     public function index(): string
     {
-        if ((int)Settings::get('shop_enable', 1) !== 1) {
+        if ((int)Settings::get('shop_enable', 0) !== 1) {
             return $this->render('errors/notice', ['title' => '商城未开启', 'message' => '商城功能已关闭。']);
         }
         $items = ShopItem::all();

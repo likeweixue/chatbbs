@@ -41,6 +41,11 @@ abstract class BaseController
             $user = \App\Models\User::withMeta($user);
         }
         $layout = \App\Services\LayoutPreference::current();
+        // 移动端与 PC 端布局解耦：移动端固定使用双栏（classic），不受后台布局设置、
+        // 用户 cookie 或 PC 端切换影响。移动端 UI 一直是按双栏基线开发的。
+        if (\is_mobile()) {
+            $layout = 'classic';
+        }
         $island = $layout === 'island';
         $cached = [
             'site_name' => Settings::get('site_name', 'ChatBBS'),
@@ -226,6 +231,18 @@ abstract class BaseController
             if ((int)\App\Core\Settings::get('say_enable', 0) !== 1
                 && (preg_match('#(^|/)say($|[/?])#i', $u) || str_contains($u, 'r=say'))) {
                 return false;
+            }
+            // 扩展模块：商城 / 博客 / 圈子 / 维基，对应开关关闭时隐藏菜单入口
+            $moduleSwitches = [
+                'shop_enable' => '#(^|/)shops?($|[/?])#i',
+                'blog_enable' => '#(^|/)blog($|[/?])#i',
+                'circle_enable' => '#(^|/)circles?($|[/?])#i',
+                'wiki_enable' => '#(^|/)wiki($|[/?])#i',
+            ];
+            foreach ($moduleSwitches as $key => $pattern) {
+                if ((int)\App\Core\Settings::get($key, 0) !== 1 && preg_match($pattern, $u)) {
+                    return false;
+                }
             }
             return true;
         }));

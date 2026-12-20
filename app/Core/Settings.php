@@ -73,6 +73,11 @@ class Settings
         'say_reward' => '1',
         'recommend_enable' => '1',
         'checkin_enable' => '1',
+        // 扩展模块开关：商城 / 博客 / 圈子 / 维基，默认全部关闭（关闭后不显示菜单入口，减少查询与加载）
+        'shop_enable' => '0',
+        'blog_enable' => '0',
+        'circle_enable' => '0',
+        'wiki_enable' => '0',
         'upload_max_size' => '5',
         'upload_allow_ext' => \App\Core\Upload::RECOMMEND_EXT,
         'sensitive_words' => '',
@@ -114,10 +119,10 @@ class Settings
         'forum_layout' => 'list',
         // 网格布局每行显示的板块数（2 - 6）
         'forum_grid_cols' => '4',
-        // 全局通知横幅
+        // 全局通知横幅（默认开启，仅在首页显示）
         'notice_banner_enable' => '1',
-        'notice_banner_title' => '',
-        'notice_banner_text' => '',
+        'notice_banner_title' => '欢迎来到 ChatBBS！',
+        'notice_banner_text' => '欢迎回到 ChatBBS，祝你玩得开心！',
         'notice_banner_bg' => '',
         'notice_banner_color' => '',
         'notice_banner_auto_close' => '0',
@@ -183,7 +188,8 @@ class Settings
         // 前台布局：classic 经典 / island 岛屿（左侧菜单 + 内容区，预览）
         'site_layout' => 'island',
         // 首页指向的菜单 ID：0 表示默认首页（最新帖子），>0 表示跳转到该菜单链接
-        'home_menu_id' => '0',
+        // 默认首页：菜单 id=1「帖子」（/guide 帖子流）
+        'home_menu_id' => '1',
         // 岛屿布局左侧菜单：每行「类型|标题|链接」，类型 posts/forums/tags/link/divider
         'island_menu' => "posts|帖子\nforums|板块分区\ntags|标签",
         // 三栏布局右侧栏模块（与双栏侧边栏互相独立）

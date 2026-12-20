@@ -224,7 +224,7 @@ abstract class BaseAdmin
             'bans' => '小黑屋 封禁 禁言 ban',
             'settings' => '站点 网站 名称 标题 logo favicon 备案 seo 访问模式 语言 description',
             'nav_links' => '导航 链接 友情 推荐 favicon 网址 网站导航',
-            'settings.features' => '功能 开关 说说 签到 推荐 编辑器 markdown 审核 标签数 聊天 附近的人',
+            'settings.features' => '功能 开关 说说 签到 推荐 编辑器 markdown 审核 标签数 聊天 附近的人 商城 博客 圈子 维基',
             'settings.currency' => '货币规则 金币 积分 签到奖励 发帖奖励',
             'settings.permissions' => '权限 用户组 用户组权限 permission',
             'settings.security' => '安全 密码 超级密码 二级密码 独立密码 二次验证 验证码 注册 上传 锁定 安全设置 timeout 自动退出',

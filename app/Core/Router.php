@@ -90,6 +90,26 @@ class Router
             if (!class_exists($class)) {
                 throw new \RuntimeException('控制器不存在：' . $class);
             }
+            // 扩展模块开关：商城 / 博客 / 圈子 / 维基默认关闭，关闭时直接返回提示页，
+            // 避免直接进入控制器产生数据库查询（同时隐藏菜单入口，见 BaseController::menus）。
+            $moduleGates = [
+                'App\\Controllers\\ShopController' => ['shop_enable', '商城'],
+                'App\\Controllers\\BlogController' => ['blog_enable', '博客'],
+                'App\\Controllers\\CircleController' => ['circle_enable', '圈子'],
+                'App\\Controllers\\WikiController' => ['wiki_enable', '维基'],
+            ];
+            if (isset($moduleGates[$class]) && class_exists('App\\Core\\Settings')) {
+                [$flag, $label] = $moduleGates[$class];
+                if ((int)\App\Core\Settings::get($flag, 0) !== 1) {
+                    if (class_exists('App\\Core\\View')) {
+                        return \App\Core\View::render('errors/notice', [
+                            'title' => $label . '未开启',
+                            'message' => $label . '功能已关闭，可在后台「功能开关」中开启。',
+                        ]);
+                    }
+                    return '';
+                }
+            }
             $controller = new $class();
             if (!method_exists($controller, $method)) {
                 throw new \RuntimeException('方法不存在：' . $class . '::' . $method);
