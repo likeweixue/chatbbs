@@ -62,6 +62,14 @@ $logoText = trim((string)config('logo_text', ''));
 if ($logoText === '') {
     $logoText = $siteName;
 }
+// 顶栏左侧显示当前页面名（如首页菜单「帖子」），没有对应菜单时退回页面标题
+$pageTitle = trim((string)($current_page_title ?? ''));
+if ($pageTitle === '' && isset($title)) {
+    $pageTitle = trim((string)$title);
+}
+if ($pageTitle === '') {
+    $pageTitle = $logoText;
+}
 $favicon = (string)config('site_favicon', '');
 ?>
 <!DOCTYPE html>
@@ -173,7 +181,7 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
       <?php if ($logoType === 'image' && $logoImg !== ''): ?>
         <img src="<?= h($logoImg) ?>" alt="<?= h($siteName) ?>">
       <?php else: ?>
-        <span class="cb-logo__text"><?= h($logoText) ?></span>
+        <span class="cb-logo__text"><?= h($pageTitle) ?></span>
       <?php endif; ?>
     </a>
     <?php endif; ?>

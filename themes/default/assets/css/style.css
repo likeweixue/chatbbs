@@ -171,7 +171,7 @@ html[data-theme="dark"] {
 
 .cb-logo { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; color: var(--color-text); }
 .cb-logo img { height: 30px; max-width: 190px; object-fit: contain; }
-.cb-logo__text { letter-spacing: .3px; }
+.cb-logo__text { letter-spacing: .3px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cb-nav { display: flex; align-items: center; gap: 2px; flex: 1; overflow-x: auto; scrollbar-width: none; }
 /* 左侧抽屉（移动端）内的标题栏，桌面端隐藏 */
 .cb-drawer__head { display: none; }
@@ -2885,6 +2885,10 @@ a.cb-circle-icon-more { display: flex; align-items: center; justify-content: cen
 /* 移动端板块页头部操作区：固定在右上角，去掉「公告 / 回收站」按钮的背景方框 */
 @media (max-width: 860px) {
   .cb-card__header--tabs { position: relative; padding-right: 112px !important; }
+  /* 只有真正存在可见的操作按钮时才预留右侧空间；否则筛选栏可以铺满整行 */
+  .cb-card__header--tabs:not(:has(.cb-header-actions .cb-btn:not(.cb-newthread--action))) {
+    padding-right: 6px !important;
+  }
   .cb-card__header--tabs .cb-header-actions,
   body.cb-single .cb-card__header--tabs .cb-header-actions {
     position: absolute; top: 0; right: 6px; height: 40px;

@@ -2905,7 +2905,7 @@ html[data-palette] .cb-header { background: var(--cf-panel) !important; }
   flex: none;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 28'%3E%3Cpath fill='%23f6821f' d='M10 23h19.5a6.5 6.5 0 0 0 .7-12.95A9 9 0 0 0 13 8.2 7.5 7.5 0 0 0 10 23Z'/%3E%3Cpath fill='%23ffad61' d='M5 17h18v2H3a3 3 0 0 0 3 3h3v2H5a5 5 0 0 1 0-10Z'/%3E%3C/svg%3E") center/contain no-repeat;
 }
-.cb-logo__text { font-size: 18px; font-weight: 650; letter-spacing: -.025em; }
+.cb-logo__text { font-size: 18px; font-weight: 650; letter-spacing: -.025em; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cb-header .cb-logo__text { color: var(--cf-ink); }
 .cb-header .cb-nav a {
   padding: 8px 12px;
@@ -3468,6 +3468,10 @@ html[data-theme="dark"] .cb-nav-sub { box-shadow: 0 12px 28px rgba(0, 0, 0, .45)
 /* 移动端板块页头部操作区：固定在右上角，去掉「公告 / 回收站」按钮的背景方框 */
 @media (max-width: 860px) {
   .cb-card__header--tabs { position: relative; padding-right: 112px !important; }
+  /* 只有真正存在可见的操作按钮时才预留右侧空间；否则筛选栏可以铺满整行 */
+  .cb-card__header--tabs:not(:has(.cb-header-actions .cb-btn:not(.cb-newthread--action))) {
+    padding-right: 6px !important;
+  }
   .cb-card__header--tabs .cb-header-actions,
   body.cb-single .cb-card__header--tabs .cb-header-actions {
     position: absolute; top: 0; right: 6px; height: 40px;

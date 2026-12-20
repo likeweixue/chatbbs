@@ -47,6 +47,7 @@ abstract class BaseController
             $layout = 'classic';
         }
         $island = $layout === 'island';
+        $menus = self::menus();
         $cached = [
             'site_name' => Settings::get('site_name', 'ChatBBS'),
             'site_layout' => $layout,
@@ -57,7 +58,8 @@ abstract class BaseController
             'unread_notifications' => $user ? \App\Models\Notification::unreadCount((int)$user['id']) : 0,
             // 顶栏「聊天」角标 = 单聊未读 + 群聊未读
             'unread_messages' => $user ? (\App\Models\Message::unreadTotal((int)$user['id']) + self::chatUnread((int)$user['id'])) : 0,
-            'menus' => self::menus(),
+            'current_page_title' => self::currentPageTitle($menus),
+            'menus' => $menus,
             'is_home_page' => self::isHomePage(),
             'sidebar_enable' => 1,
             'sidebar_side' => Settings::get('sidebar_side', 'right'),
@@ -262,6 +264,97 @@ abstract class BaseController
         };
         $menus = $build(0);
         return $menus;
+    }
+
+    /**
+     * 顶栏左侧显示的名称：优先取当前菜单名（例如首页菜单「帖子」），
+     * 详情页没有对应菜单时由布局回退到控制器传入的 $title。
+     */
+    protected static function currentPageTitle(array $menus): string
+    {
+        $flat = [];
+        self::flattenMenus($menus, $flat);
+
+        $uri = trim((string)(\App\Core\Router::$current['uri'] ?? ''), '/');
+        if ($uri === '' || $uri === '/') {
+            $homeId = (int)Settings::get('home_menu_id', 0);
+            foreach ($flat as $m) {
+                if ((int)($m['id'] ?? 0) === $homeId) {
+                    return trim((string)($m['title'] ?? ''));
+                }
+            }
+            return '';
+        }
+
+        // /thread/{id} → thread，避免把占位符当成菜单路径
+        $route = trim((string)preg_replace('#\{[^}]+\}#', '', $uri), '/');
+        $route = (string)strtok($route, '?');
+
+        $best = null;
+        $bestLen = -1;
+        foreach ($flat as $m) {
+            $menuRoute = self::menuRoute((string)($m['url'] ?? ''));
+            if ($menuRoute === '' || str_starts_with($menuRoute, 'http')) {
+                continue;
+            }
+            if ($route === $menuRoute || str_starts_with($route, $menuRoute . '/')) {
+                if (strlen($menuRoute) > $bestLen) {
+                    $best = $m;
+                    $bestLen = strlen($menuRoute);
+                }
+            }
+        }
+        if ($best !== null) {
+            return trim((string)($best['title'] ?? ''));
+        }
+
+        // 内容页沿用所属频道菜单：帖子详情 → 帖子，板块详情 → 板块，标签详情 → 标签
+        $aliases = [
+            'thread' => ['guide'],
+            'trash' => ['guide'],
+            'forum' => ['forums'],
+            'tag' => ['tags'],
+        ];
+        foreach ($aliases as $prefix => $targets) {
+            if ($route !== $prefix && !str_starts_with($route, $prefix . '/')) {
+                continue;
+            }
+            foreach ($targets as $target) {
+                foreach ($flat as $m) {
+                    if (self::menuRoute((string)($m['url'] ?? '')) === $target) {
+                        return trim((string)($m['title'] ?? ''));
+                    }
+                }
+            }
+        }
+        return '';
+    }
+
+    /** 菜单 URL 归一化为可比较的路由前缀 */
+    private static function menuRoute(string $url): string
+    {
+        $url = trim($url);
+        if ($url === '' || str_starts_with($url, 'http')) {
+            return '';
+        }
+        if (str_starts_with($url, '?r=')) {
+            $url = substr($url, 3);
+        }
+        $url = ltrim($url, '/');
+        $url = explode('?', $url, 2)[0];
+        $url = trim($url, '/');
+        return (string)preg_replace('#\.php$#', '', $url);
+    }
+
+    /** 展开菜单树，便于按 id / url 查找 */
+    private static function flattenMenus(array $menus, array &$flat): void
+    {
+        foreach ($menus as $m) {
+            $flat[] = $m;
+            if (!empty($m['children'])) {
+                self::flattenMenus($m['children'], $flat);
+            }
+        }
     }
 
     protected function json(array $data): void

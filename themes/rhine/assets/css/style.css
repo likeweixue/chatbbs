@@ -2931,6 +2931,7 @@ a:hover { color: var(--wl-accent); }
 .cb-logo__text {
   font-family: var(--wl-mono); font-size: 22px; font-weight: 800;
   letter-spacing: -1.2px; line-height: 1.1; color: var(--wl-ink);
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .wl-logo-sub {
   font: 400 8px/1 var(--wl-mono); letter-spacing: 1.15px;
@@ -3548,6 +3549,10 @@ body.island-resizing .cb-island-resizer::before {
 /* 移动端板块页头部操作区：固定在右上角，去掉「公告 / 回收站」按钮的背景方框 */
 @media (max-width: 860px) {
   .cb-card__header--tabs { position: relative; padding-right: 112px !important; }
+  /* 只有真正存在可见的操作按钮时才预留右侧空间；否则筛选栏可以铺满整行 */
+  .cb-card__header--tabs:not(:has(.cb-header-actions .cb-btn:not(.cb-newthread--action))) {
+    padding-right: 6px !important;
+  }
   .cb-card__header--tabs .cb-header-actions,
   body.cb-single .cb-card__header--tabs .cb-header-actions {
     position: absolute; top: 0; right: 6px; height: 40px;
