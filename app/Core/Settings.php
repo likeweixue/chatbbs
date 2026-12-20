@@ -181,7 +181,7 @@ class Settings
         'reader_limit' => '20',
         'reader_sources' => '',
         // 前台布局：classic 经典 / island 岛屿（左侧菜单 + 内容区，预览）
-        'site_layout' => 'classic',
+        'site_layout' => 'island',
         // 首页指向的菜单 ID：0 表示默认首页（最新帖子），>0 表示跳转到该菜单链接
         'home_menu_id' => '0',
         // 岛屿布局左侧菜单：每行「类型|标题|链接」，类型 posts/forums/tags/link/divider
@@ -192,7 +192,7 @@ class Settings
         'island_sidebar_width' => '240',
         'island_sidebar_default_hidden' => '0',
         // 板块页顶部聚合"链路"：总开关 + 四个格子类型（JSON）
-        'forum_spotlight_enable' => '1',
+        'forum_spotlight_enable' => '0',
         'forum_spotlight_items' => '[{"t":"new","title":"最新帖子"},{"t":"reply","title":"最新回复"},{"t":"essence","title":"精华帖"},{"t":"announce","title":"公告"}]',
         'forum_spotlight_limit' => '5',
         'forum_spotlight_ttl' => '60',

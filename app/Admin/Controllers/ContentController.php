@@ -67,7 +67,7 @@ class ContentController extends BaseAdmin
         // 板块页顶部聚合设置（四个格子）
         $spotItems = Spotlight::items();
         $spotData = [
-            'forum_spotlight_enable' => (int)Settings::get('forum_spotlight_enable', 1),
+            'forum_spotlight_enable' => (int)Settings::get('forum_spotlight_enable', 0),
             'forum_spotlight_limit' => (int)Settings::get('forum_spotlight_limit', 5),
             'forum_spotlight_ttl' => (int)Settings::get('forum_spotlight_ttl', 60),
         ];

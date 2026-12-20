@@ -23,7 +23,7 @@ class Island
 
     public static function enabled(): bool
     {
-        return (string)Settings::get('site_layout', 'classic') === 'island';
+        return (string)Settings::get('site_layout', 'island') === 'island';
     }
 
     /**

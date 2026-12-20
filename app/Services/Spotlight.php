@@ -70,7 +70,7 @@ class Spotlight
      */
     public static function cells(int $limit = 0): array
     {
-        if (!(int)Settings::get('forum_spotlight_enable', 1)) {
+        if (!(int)Settings::get('forum_spotlight_enable', 0)) {
             return [];
         }
         if ($limit <= 0) {

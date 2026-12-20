@@ -331,9 +331,9 @@ class ExtController extends BaseAdmin
 
         // 站点布局
         $islandWidth = max(200, min(360, (int)Settings::get('island_sidebar_width', 240)));
-        $curLayout = (string)Settings::get('site_layout', 'classic');
+        $curLayout = (string)Settings::get('site_layout', 'island');
         $layoutData = [
-            'site_layout' => in_array($curLayout, ['classic', 'island', 'single'], true) ? $curLayout : 'classic',
+            'site_layout' => in_array($curLayout, ['classic', 'island', 'single'], true) ? $curLayout : 'island',
             'island_sidebar_side' => (string)Settings::get('island_sidebar_side', 'left') === 'right' ? 'right' : 'left',
             'island_sidebar_width' => $islandWidth,
             'island_sidebar_default_hidden' => (int)Settings::get('island_sidebar_default_hidden', 0),
@@ -543,9 +543,9 @@ class ExtController extends BaseAdmin
      */
     public function themeLayoutSave(): void
     {
-        $layout = (string)Request::post('site_layout', 'classic');
+        $layout = (string)Request::post('site_layout', 'island');
         if (!in_array($layout, ['classic', 'island', 'single'], true)) {
-            $layout = 'classic';
+            $layout = 'island';
         }
         $side = (string)Request::post('island_sidebar_side', 'left') === 'right' ? 'right' : 'left';
         $width = max(200, min(360, Request::int('island_sidebar_width', 240)));

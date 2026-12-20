@@ -30,9 +30,9 @@ class LayoutPreference
     /** 当前生效布局；用户手动选择优先（需开启权限） */
     public static function current(): string
     {
-        $default = (string)Settings::get('site_layout', 'classic');
+        $default = (string)Settings::get('site_layout', 'island');
         if (!isset(self::options()[$default])) {
-            $default = 'classic';
+            $default = 'island';
         }
         if (!self::userSwitchable()) {
             return $default;

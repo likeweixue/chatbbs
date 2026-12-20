@@ -6,12 +6,12 @@ $unreadMsg = $unread_messages ?? 0;
 $menus = $menus ?? [];
 $sidebarOn = ($sidebar_enable ?? 1) && (!isset($hide_sidebar) || !$hide_sidebar);
 // 单栏布局不渲染侧栏
-if (($site_layout ?? config('site_layout', 'classic')) === 'single') { $sidebarOn = false; }
+if (($site_layout ?? config('site_layout', 'island')) === 'single') { $sidebarOn = false; }
 $side = $sidebar_side ?? 'right';
 // 侧边栏默认折叠：未手动切换过的访客先看到完整内容区
 $sidebarDefaultHidden = (int)config('sidebar_default_hidden', 1) === 1;
 $sidebarCollapsed = !$sidebarOn || $sidebarDefaultHidden;
-$layoutMode = (string)($site_layout ?? config('site_layout', 'classic'));
+$layoutMode = (string)($site_layout ?? config('site_layout', 'island'));
 $island = $layoutMode === 'island';
 $single = $layoutMode === 'single';
 $islandSide = (string)config('island_sidebar_side', 'left') === 'right' ? 'right' : 'left';
