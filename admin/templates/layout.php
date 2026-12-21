@@ -129,6 +129,10 @@ foreach ($menu as $gk => $group) {
                 <button class="adm-btn sm" type="submit">退出</button>
             </form>
         </header>
+        <button type="button" class="adm-context-sheet-toggle" id="adm-context-sheet-toggle">
+            <span class="adm-context-sheet-toggle__title"><?= h($activeGroupLabel !== '' ? $activeGroupLabel : '管理后台') ?></span>
+            <span class="adm-context-sheet-toggle__hint">展开分组菜单</span>
+        </button>
         <div class="adm-search-backdrop" id="adm-search-backdrop"></div>
         <div class="adm-subbar">
             <div class="adm-crumb">
@@ -137,6 +141,29 @@ foreach ($menu as $gk => $group) {
                 <span>/</span><b><?= h($activeLabel) ?></b>
             </div>
         </div>
+
+        <div class="adm-context-sheet-mask" id="adm-context-sheet-mask"></div>
+        <section class="adm-context-sheet" id="adm-context-sheet" aria-label="分组菜单">
+            <div class="adm-context-sheet__head">
+                <b><?= h($activeGroupLabel !== '' ? $activeGroupLabel : '管理后台') ?></b>
+                <button type="button" class="adm-context-sheet__close" data-adm-context-close aria-label="关闭菜单">×</button>
+            </div>
+            <nav class="adm-context-sheet__nav">
+                <?php foreach (($menu[$activeGroup]['items'] ?? []) as $it): ?>
+                    <?php
+                    $sheetBadge = 0;
+                    if ($it['key'] === 'reports') { $sheetBadge = $reports; }
+                    elseif ($it['key'] === 'threads') { $sheetBadge = $threads; }
+                    elseif ($it['key'] === 'shop_im') { $sheetBadge = $shopImUnread ?? 0; }
+                    ?>
+                    <a class="adm-context-sheet__item<?= $it['key'] === $currentKey ? ' active' : '' ?>"
+                       href="<?= h(admin_url((string)$it['url'])) ?>">
+                        <span><?= h((string)$it['label']) ?></span>
+                        <?php if ($sheetBadge > 0): ?><span class="badge"><?= $sheetBadge ?></span><?php endif; ?>
+                    </a>
+                <?php endforeach; ?>
+            </nav>
+        </section>
 
         <div class="adm-content">
             <?php
@@ -184,6 +211,28 @@ foreach ($menu as $gk => $group) {
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closeAll(null);
+  });
+})();
+</script>
+<script>
+/* 移动端：顶栏下方的分组菜单入口与底部滑出面板 */
+(function () {
+  var toggle = document.getElementById('adm-context-sheet-toggle');
+  var sheet = document.getElementById('adm-context-sheet');
+  var mask = document.getElementById('adm-context-sheet-mask');
+  if (!toggle || !sheet || !mask) return;
+  function setOpen(on) {
+    sheet.classList.toggle('is-open', on);
+    mask.classList.toggle('is-open', on);
+    document.body.classList.toggle('adm-context-sheet-open', on);
+  }
+  toggle.addEventListener('click', function () { setOpen(!sheet.classList.contains('is-open')); });
+  mask.addEventListener('click', function () { setOpen(false); });
+  sheet.addEventListener('click', function (e) {
+    if (e.target.closest('[data-adm-context-close]') || e.target.closest('a')) setOpen(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') setOpen(false);
   });
 })();
 </script>
