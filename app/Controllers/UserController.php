@@ -85,6 +85,7 @@ class UserController extends BaseController
             'lang_list' => \App\Core\Lang::available(),
             'cur_lang' => \App\Core\Lang::current(),
             'lang_on' => (int)config('lang_switch', 1) === 1,
+            'my_threads' => Thread::list(['user_id' => (int)$this->userId(), 'per_page' => 12])['items'],
             'stats_site' => Stats::forum(),
             'hot_tags' => \App\Models\Tag::hot(15),
             'new_users' => User::newest(8),
