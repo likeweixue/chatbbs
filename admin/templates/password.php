@@ -12,7 +12,7 @@ $errors = $errors ?? [];
     <meta name="robots" content="noindex,nofollow">
     <title>安全验证 - <?= h((string)config('site_name', 'ChatBBS')) ?></title>
     <script>try { if (localStorage.getItem('adm_theme') === 'dark') { document.documentElement.dataset.admTheme = 'dark'; } } catch (e) {}</script>
-    <link rel="stylesheet" href="<?= h(admin_asset('css/admin.css') . '?v=' . CB_VERSION) ?>">
+    <link rel="stylesheet" href="<?= h(admin_asset('css/admin.css') . '?v=' . CB_VERSION . '.' . (int)@filemtime(dirname(__DIR__) . '/assets/css/admin.css')) ?>">
 </head>
 <body>
 <div class="adm-login-wrap">

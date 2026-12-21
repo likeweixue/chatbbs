@@ -38,14 +38,7 @@
     });
   });
 
-  /* 提交确认 */
-    document.querySelectorAll('[data-confirm]').forEach(function (el) {
-        el.addEventListener('click', function (e) {
-            if (!confirm(el.getAttribute('data-confirm'))) {
-                e.preventDefault();
-            }
-        });
-    });
+    /* 提交确认：[data-confirm] 由文件末尾的内置确认弹窗统一接管（仅当页面没有弹窗容器时回退原生 confirm） */
 
     /* 简易富文本（后台编辑器） */
     document.querySelectorAll('[data-editor]').forEach(function (box) {
@@ -89,8 +82,8 @@
         box.addEventListener('blur', sync);
     });
 
-    /* 自动关闭提示 */
-    var alerts = document.querySelectorAll('.adm-alert');
+    /* 仅自动关闭顶部一次性操作反馈（flash），页面内的常驻提示 / 举报对象详情不自动移除 */
+    var alerts = document.querySelectorAll('.adm-alert.adm-flash');
     if (alerts.length) {
         setTimeout(function () {
             alerts.forEach(function (a) {
@@ -301,7 +294,16 @@
 /* 内置确认弹窗：接管所有 [data-confirm] 的浏览器 confirm */
 (function () {
   var modal = document.getElementById('adm-confirm');
-  if (!modal) return;
+  if (!modal) {
+    // 没有弹窗容器的页面回退到原生 confirm
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest('[data-confirm]');
+      if (el && !confirm(el.getAttribute('data-confirm'))) {
+        e.preventDefault();
+      }
+    });
+    return;
+  }
   var textEl = modal.querySelector('#adm-confirm-text');
   var okBtn = modal.querySelector('[data-confirm-ok]');
   var cancelBtn = modal.querySelector('[data-confirm-cancel]');

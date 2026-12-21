@@ -39,12 +39,15 @@ class Settings
         // 侧边栏默认折叠：未手动切换过的访客先看到完整内容区，需要时点顶栏按钮展开
         'sidebar_default_hidden' => '1',
         'sidebar_side' => 'right',
-        'sidebar_modules' => 'newthread,stats,calendar,newest_users,newest_threads,checkin,recommend,links',
+        'sidebar_modules' => 'newthread,stats,calendar,rank,newest_users,newest_threads,checkin,recommend,links',
         // 楼层下「楼中楼」回复默认展示条数，超出部分点击「展开更多回复」
         'reply_preview_count' => '5',
         // 聊天（单聊 / 群聊 / 附近的人）
         'chat_enable' => '1',
         'chat_poll_interval' => '5000',
+        // 准实时：新帖 / 新回复 / 点赞数 / 未读角标的短轮询刷新
+        'live_enable' => '1',
+        'live_poll_interval' => '3000',
         'chat_group_max' => '30',
         'lan_enable' => '1',
         'lan_discover_default' => '0',
@@ -61,9 +64,13 @@ class Settings
         'reward_checkin' => '3',
         'reward_checkin_extra' => '1',
         'reward_register' => '50',
-        'allow_user_tag' => '0',
+        'allow_user_tag' => '1',
         'max_tags' => '5',
         'thread_audit' => '0',
+        // 按举报类型区分的举报原因（JSON），空则用 Report::defaultReasons() 内置默认
+        'report_reasons' => '',
+        // 前台提交的待审核友情链接申请（JSON）
+        'friend_link_applies' => '',
         'say_enable' => '0',
         'say_audit' => '0',
         'say_allow_image' => '1',
@@ -85,7 +92,8 @@ class Settings
         'forbidden_words_enable' => '1',
         'admin_captcha' => '0',
         'login_fail_limit' => '5',
-        'register_captcha' => '1',
+        // 前台注册验证码默认关闭：未安装 GD 扩展时验证码无法生成，关闭后普通用户也能正常注册
+        'register_captcha' => '0',
         // 后台独立密码：开启后，管理员账号登录成功还需再输入一次独立密码才能进后台
         'admin_pass_enable' => '0',
         'admin_pass_hash' => '',
@@ -115,6 +123,8 @@ class Settings
         'url_mode' => 'auto',
         // 列表简洁模式：1 为紧凑单行（不显示正文摘要），0 为标准卡片
         'list_compact' => '0',
+        // 帖子操作按钮显示方式：hover（悬停才显示，默认）/ always（始终显示）
+        'thread_actions_display' => 'hover',
         // 板块页布局：list（Discuz 风格列表）/ grid（网格，一行多个）
         'forum_layout' => 'list',
         // 网格布局每行显示的板块数（2 - 6）
@@ -161,6 +171,40 @@ class Settings
         // 商城：是否启用 / 是否允许普通用户发布商品
         'shop_enable' => '1',
         'shop_user_post' => '0',
+        // 商城：商品发布是否需要管理员审核
+        'shop_item_audit' => '0',
+        // 商城：是否启用多商户（用户申请开店，管理员审核）
+        'shop_merchant_enable' => '1',
+        // 商城：平台抽成比例（%），商家结算时扣除
+        'shop_commission_rate' => '10',
+        // 商城：未支付订单超时自动取消（分钟，0 表示不限制）
+        'shop_order_timeout' => '30',
+        // 商城：新用户注册自动发放的新人券 ID（0 不发放）
+        'shop_newcomer_coupon' => '0',
+        // 商城：是否启用物流轨迹查询（调用快递100公开查询接口）
+        'shop_logistics_query' => '1',
+        // 商城：是否启用商品评价
+        'shop_review_enable' => '1',
+        // 商城：最低提现金额 / 提现手续费（%）
+        'shop_withdraw_min' => '10',
+        'shop_withdraw_fee' => '0',
+        // 商城：第三方支付（易支付兼容接口），默认关闭，仅余额支付
+        'shop_epay_enable' => '0',
+        'shop_epay_url' => '',
+        'shop_epay_pid' => '',
+        'shop_epay_key' => '',
+        'shop_epay_type' => 'alipay',
+        // 商城：平台客服联系方式（展示在商城「客服 / 投诉」页与订单售后入口）
+        'shop_service_qq' => '',
+        'shop_service_wechat' => '',
+        'shop_service_email' => '',
+        'shop_service_phone' => '',
+        'shop_service_note' => '',
+        'shop_service_url' => '',
+        // 商城：在线消息（买卖双方 IM + 平台客服会话）
+        'shop_im_enable' => '1',
+        'shop_im_welcome' => '您好，这里是平台在线客服。请描述你遇到的问题（如订单号、商品、退款纠纷等），客服会尽快回复你。',
+        'shop_im_poll_ms' => '3000',
         // 圈子：是否允许普通用户创建 / 创建后是否需要审核
         'circle_user_create' => '0',
         'circle_need_audit' => '1',
@@ -193,7 +237,7 @@ class Settings
         // 岛屿布局左侧菜单：每行「类型|标题|链接」，类型 posts/forums/tags/link/divider
         'island_menu' => "posts|帖子\nforums|板块分区\ntags|标签",
         // 三栏布局右侧栏模块（与双栏侧边栏互相独立）
-        'island_sidebar_modules' => 'newthread,about,calendar,stats,checkin,newest_users,newest_threads,tags,links',
+        'island_sidebar_modules' => 'newthread,about,calendar,stats,rank,checkin,newest_users,newest_threads,tags,links',
         'island_sidebar_side' => 'left',
         'island_sidebar_width' => '240',
         'island_sidebar_default_hidden' => '0',
@@ -208,6 +252,18 @@ class Settings
         //       recommend(推荐帖) avoid(避雷帖) digest(首页推荐) mark:{id}(按帖子标记筛选) link(自定义链接)
         'rank_tabs_enable' => '0',
         'thread_tabs' => '[{"t":"new","title":"最新发布","on":1},{"t":"default","title":"最新回复","on":1},{"t":"hot","title":"热门","on":1},{"t":"replies","title":"最多回复","on":0},{"t":"essence","title":"精华","on":1},{"t":"recommend","title":"推荐","on":1},{"t":"avoid","title":"避雷","on":1}]',
+        // 用户排行榜：开关 / 榜单维度 / 展示人数 / 综合权重 / 排除项 / 侧栏卡片
+        'leaderboard_enable' => '1',
+        'leaderboard_tabs' => 'overall,threads,posts,likes,checkin,money',
+        'leaderboard_limit' => '50',
+        'leaderboard_hide_admin' => '1',
+        'leaderboard_exclude' => '',
+        'leaderboard_sidebar' => '1',
+        'leaderboard_w_threads' => '10',
+        'leaderboard_w_posts' => '3',
+        'leaderboard_w_likes' => '2',
+        'leaderboard_w_checkin' => '5',
+        'leaderboard_w_exp' => '0.1',
         // 侧边栏"关于本站"面板（留空则不显示）
         'about_title' => 'ChatBBS',
         'about_text' => '轻量、快速、无依赖的现代化社区论坛系统，让每一次交流都简单自然。',

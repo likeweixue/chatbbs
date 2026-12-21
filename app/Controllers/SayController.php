@@ -82,10 +82,21 @@ class SayController extends BaseController
         }
         $id = Say::create($this->userId(), $content, $images);
         $sayUser = $this->user();
-        \App\Services\Content::mentions($content, (int)$sayUser['id'], 'say', $id, url('say#' . $id));
-        if (!(int)Settings::get('say_audit', 0)) {
+        $sayAudit = (int)Settings::get('say_audit', 0) === 1;
+        if (!$sayAudit) {
+            \App\Services\Content::mentions($content, (int)$sayUser['id'], 'say', $id, url('say') . '#say-' . $id);
             Currency::reward($this->userId(), 'say');
             Level::addExp($this->userId(), 2);
+        } else {
+            // 待审核说说：通知管理员处理
+            $authorName = trim((string)($sayUser['nickname'] ?? '')) !== '' ? (string)$sayUser['nickname'] : (string)$sayUser['username'];
+            Notification::notifyAdmins(
+                'audit',
+                '有新的说说待审核',
+                mb_substr($text, 0, 60) . ' · ' . $authorName,
+                admin_url('says?status=0'),
+                (int)$sayUser['id']
+            );
         }
         $msg = (int)Settings::get('say_audit', 0) ? '发布成功，等待审核' : '发布成功';
         // 普通表单提交：提示后跳回说说页，避免页面直接显示 JSON
@@ -106,8 +117,9 @@ class SayController extends BaseController
         if ((int)$say['user_id'] !== $this->userId() && !Auth::isAdmin()) {
             $this->fail('无权删除');
         }
-        Say::delete($id);
-        $this->success(null, '已删除');
+        // 软删除：移入回收站，只有后台回收站才能彻底删除
+        Say::softDelete($id, $this->userId());
+        $this->success(null, '已移入回收站');
     }
 
     public function comment(int $id): void
@@ -121,11 +133,28 @@ class SayController extends BaseController
             $this->fail('评论不能为空');
         }
         $user = $this->user();
-        $cid = Say::addComment($id, (int)$user['id'], (string)$user['username'], $content, Request::int('reply_to'));
+        $replyTo = Request::int('reply_to');
+        $cid = Say::addComment($id, (int)$user['id'], (string)$user['username'], $content, $replyTo);
         $say = Say::find($id);
+        $link = url('say') . '#say-' . $id;
+        $notified = [];
         if ($say && (int)$say['user_id'] !== (int)$user['id']) {
-            Notification::send((int)$say['user_id'], 'say', '有人评论了你的说说', mb_substr($content, 0, 60), url('say#' . $id), (int)$user['id']);
+            Notification::safe((int)$say['user_id'], 'say', '有人评论了你的说说', mb_substr($content, 0, 60), $link, (int)$user['id']);
+            $notified[(int)$say['user_id']] = true;
         }
+        // 回复某条评论：通知被回复的评论作者（与说主同一人时不重复发）
+        if ($replyTo > 0) {
+            $target = \App\Core\Database::fetch(
+                'SELECT user_id FROM ' . \App\Core\Database::table('say_comments') . ' WHERE id = ?',
+                [$replyTo]
+            );
+            $targetId = (int)($target['user_id'] ?? 0);
+            if ($targetId > 0 && $targetId !== (int)$user['id'] && !isset($notified[$targetId])) {
+                Notification::safe($targetId, 'reply', '有人回复了你的评论', mb_substr($content, 0, 60), $link, (int)$user['id']);
+            }
+        }
+        // 评论里的 @ 提及
+        \App\Services\Content::mentions($content, (int)$user['id'], 'say_comment', $cid, $link);
         $this->success(['id' => $cid], '评论成功');
     }
 

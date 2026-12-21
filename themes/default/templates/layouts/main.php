@@ -3,7 +3,9 @@ $currentUser = $current_user ?? null;
 $siteName = $site_name ?? config('site_name', 'ChatBBS');
 $unread = $unread_notifications ?? 0;
 $unreadMsg = $unread_messages ?? 0;
+$unreadShopMsg = $unread_shop_messages ?? 0;
 $menus = $menus ?? [];
+$adminMenu = $admin_menu ?? null;
 $sidebarOn = ($sidebar_enable ?? 1) && (!isset($hide_sidebar) || !$hide_sidebar);
 // 单栏布局不渲染侧栏
 if (($site_layout ?? config('site_layout', 'island')) === 'single') { $sidebarOn = false; }
@@ -71,6 +73,8 @@ if ($pageTitle === '') {
     $pageTitle = $logoText;
 }
 $favicon = (string)config('site_favicon', '');
+// 友链条：放在主内容网格内、紧贴三栏底部，避免页脚上方出现两块空白
+$footerLinks = ((int)config('single_links_panel', 1) === 1) ? \App\Services\FooterStats::links() : [];
 ?>
 <!DOCTYPE html>
 <html lang="<?= h(\App\Core\Lang::current()) ?>" data-theme="light">
@@ -84,16 +88,11 @@ $favicon = (string)config('site_favicon', '');
 <?php if ((int)config('rss_enable', 1) === 1): ?>
 <link rel="alternate" type="application/rss+xml" title="<?= h($siteName) ?> RSS" href="<?= h(url('rss')) ?>">
 <?php endif; ?>
-<?php
-// CSS 内容变更时自动刷新浏览器 / CDN 缓存，无需改动版本号
-$cbCssFile = CB_THEME_DIR . '/' . \App\Core\View::theme() . '/assets/css/style.css';
-if (!is_file($cbCssFile)) { $cbCssFile = CB_THEME_DIR . '/default/assets/css/style.css'; }
-?>
-<link rel="stylesheet" href="<?= h(theme_asset('css/style.css') . '?v=' . CB_VERSION . '&cb=' . (int)@filemtime($cbCssFile)) ?>">
+<link rel="stylesheet" href="<?= h(theme_asset_v('css/style.css')) ?>">
 <?php if (\App\Core\View::theme() === 'classic'): ?>
-<link rel="stylesheet" href="<?= h(theme_asset('css/skin-classic.css') . '?v=' . CB_VERSION) ?>">
+<link rel="stylesheet" href="<?= h(theme_asset_v('css/skin-classic.css')) ?>">
 <?php endif; ?>
-<link rel="stylesheet" href="<?= h(theme_asset('css/yitext.css') . '?v=' . CB_VERSION) ?>">
+<link rel="stylesheet" href="<?= h(theme_asset_v('css/yitext.css')) ?>">
 <?php
 // 外观微调：圆角大小 / 主题主色（后台「扩展管理 → 主题 → 外观微调」设置）
 $radius = (int)config('theme_radius', 4);
@@ -144,6 +143,13 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
   window.CB_PAGE_BASE = window.CB_API_BASE;
   window.CB_CSRF = '<?= h(csrf_token()) ?>';
   window.CB_REPLY_PREVIEW = <?= (int)config('reply_preview_count', 5) ?>;
+  /* 按举报类型的举报原因（后台可配置），供举报框动态加载 */
+  window.CB_REPORT_REASONS = <?= json_encode(\App\Models\Report::reasonsMap(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+  /* 准实时刷新配置 */
+  window.CB_LIVE = {
+    enable: <?= (int)config('live_enable', 1) === 1 ? 'true' : 'false' ?>,
+    interval: <?= max(2000, (int)config('live_poll_interval', 3000)) ?>
+  };
   /* 界面文案字典：中文为空对象（直接返回原文），其它语言才有内容。
      只翻译界面名词，用户产生的内容不走这里。 */
   window.CB_LANG = <?= json_encode(\App\Core\Lang::jsMap(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
@@ -151,9 +157,20 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
     var m = window.CB_LANG;
     return (m && Object.prototype.hasOwnProperty.call(m, s)) ? m[s] : s;
   };
+  <?php
+  // 只有带编辑器的页面才内联表情清单（约 15KB，全站都塞没必要）。
+  // 编辑器据此把正文里的表情渲染成 Twemoji 图片，和选择面板保持同一套图形；
+  // 内联也顺带省掉一次 emoji.json 请求，不会出现"面板有图、正文没图"的竞态。
+  $needEmojiData = !empty($load_editor) || str_contains((string)($content ?? ''), 'data-editor');
+  if ($needEmojiData) {
+      echo 'window.CB_EMOJI_DATA = '
+          . json_encode(emoji_js_data(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)
+          . ';';
+  }
+  ?>
 </script>
 </head>
-<body class="cb-body<?= $composing ? ' cb-composing' : '' ?><?= $island ? ' cb-island' : '' ?><?= $single ? ' cb-single' : '' ?><?= $diyImage !== '' ? ' cb-has-diy' : '' ?><?= (string)config('avatar_shape', 'circle') === 'square' ? ' cb-avatar-square' : '' ?>"<?php if ($single): ?><?php $singleW = max(0, min(1800, (int)config('single_width', 0))); ?> style="--single-width:<?= (int)($singleW > 0 ? $singleW : 1200) ?>px"<?php endif; ?>>
+<body class="cb-body<?= $composing ? ' cb-composing' : '' ?><?= $island ? ' cb-island' : '' ?><?= $single ? ' cb-single' : '' ?><?= $diyImage !== '' ? ' cb-has-diy' : '' ?><?= (string)config('avatar_shape', 'circle') === 'square' ? ' cb-avatar-square' : '' ?><?= (string)config('thread_actions_display', 'hover') === 'always' ? ' cb-actions-always' : '' ?>"<?php if ($single): ?><?php $singleW = max(0, min(1800, (int)config('single_width', 0))); ?> style="--single-width:<?= (int)($singleW > 0 ? $singleW : 1200) ?>px"<?php endif; ?>>
 <?php if ($diyImage !== '' && $diyPos === 'global'): ?>
 <div class="cb-diy-global" style="background-image:url('<?= h($diyImage) ?>');opacity:<?= $diyOpacityCss ?>" aria-hidden="true"></div>
 <?php endif; ?>
@@ -224,9 +241,6 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
             <a href="<?= h($mUrl) ?>" target="<?= h($m['target']) ?>"><?= h($m['title']) ?></a>
           <?php endif; ?>
         <?php endforeach; ?>
-        <?php if (is_admin()): ?>
-          <a href="<?= h(url('admin')) ?>"><?= L('管理后台') ?></a>
-        <?php endif; ?>
       </nav>
 
       <?php if ($island): ?>
@@ -325,7 +339,7 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
             <div class="list">
               <?php foreach ($langList as $code => $name): ?>
                 <a class="item <?= $curLang === $code ? 'on' : '' ?>"
-                   href="<?= h(url('lang/' . rawurlencode((string)$code)) . ($backPath !== '' ? '?back=' . rawurlencode($backPath) : '')) ?>">
+                   href="<?= h(url('lang/' . rawurlencode((string)$code) . ($backPath !== '' ? '?back=' . rawurlencode($backPath) : ''))) ?>">
                   <span class="cb-lang-menu__code"><?= h(strtoupper(substr((string)$code, 0, 2))) ?></span>
                   <span style="flex:1"><?= h($name) ?></span>
                   <?php if ($curLang === $code): ?><span class="cb-lang-menu__tick">✓</span><?php endif; ?>
@@ -359,6 +373,11 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
             <?php if ($unreadMsg > 0): ?><span class="cb-badge"><?= (int)$unreadMsg ?></span><?php endif; ?>
           </a>
 
+          <a class="cb-icon-btn" id="btn-shop-im" href="<?= h(url('shop/messages')) ?>" title="<?= L('商城消息') ?>">
+            <?= cb_icon('comment') ?>
+            <?php if ($unreadShopMsg > 0): ?><span class="cb-badge"><?= (int)$unreadShopMsg ?></span><?php endif; ?>
+          </a>
+
           <div class="cb-dropdown cb-user-menu">
             <button type="button" class="cb-icon-btn cb-user-menu__btn" id="btn-user-menu" title="<?= L('我的主页') ?>" aria-haspopup="true" aria-expanded="false">
               <img class="cb-avatar cb-avatar-sm" src="<?= h(avatar_url($currentUser)) ?>" alt="">
@@ -366,6 +385,9 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
             <div class="cb-dropdown__menu cb-user-menu__panel" id="menu-user">
               <div class="head"><span><?= h((string)($currentUser['nickname'] ?: $currentUser['username'])) ?></span></div>
               <a class="cb-user-menu__item" href="<?= h(url('user/' . $currentUser['id'])) ?>"><?= L('个人主页') ?></a>
+              <?php if (!empty($adminMenu)): ?>
+                <a class="cb-user-menu__item" href="<?= h(url('admin')) ?>" target="_blank" rel="noopener noreferrer"><?= h(L((string)$adminMenu['title'])) ?> ↗</a>
+              <?php endif; ?>
               <a class="cb-user-menu__item cb-user-menu__logout" href="<?= h(url('logout')) ?>"><?= L('退出登录') ?></a>
             </div>
           </div>
@@ -438,10 +460,10 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
 
 <?php $flashSuccess = flash('success'); $flashError = flash('error'); $flashErrors = flash('errors'); ?>
 <div class="container">
-  <?php if ($flashSuccess): ?><div class="cb-alert success" style="margin-top:16px"><?= h((string)$flashSuccess) ?></div><?php endif; ?>
-  <?php if ($flashError): ?><div class="cb-alert error" style="margin-top:16px"><?= h((string)$flashError) ?></div><?php endif; ?>
+  <?php if ($flashSuccess): ?><div class="cb-alert success cb-flash" style="margin-top:16px"><?= h((string)$flashSuccess) ?></div><?php endif; ?>
+  <?php if ($flashError): ?><div class="cb-alert error cb-flash" style="margin-top:16px"><?= h((string)$flashError) ?></div><?php endif; ?>
   <?php if (is_array($flashErrors) && $flashErrors): ?>
-    <div class="cb-alert error" style="margin-top:16px">
+    <div class="cb-alert error cb-flash" style="margin-top:16px">
       <?php foreach ($flashErrors as $f => $m): ?><div><?= h((string)$m) ?></div><?php endforeach; ?>
     </div>
   <?php endif; ?>
@@ -508,6 +530,24 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
       <?= \App\Core\View::partial('partials/island_tabs', ['tabs' => $island_tabs]) ?>
     <?php endif; ?>
     <?= $content ?? '' ?>
+    <?php if ($footerLinks): ?>
+      <div class="cb-footer-links-strip">
+        <span class="cb-footer-links-strip__label"><?= L('友情链接') ?></span>
+        <div class="cb-friend-pills">
+          <?php foreach ($footerLinks as $link):
+            $host = (string)(parse_url($link['url'], PHP_URL_HOST) ?: '');
+            $icon = trim((string)($link['icon'] ?? ''));
+            $linkIcon = $icon !== '' ? $icon : ($host !== '' ? 'https://' . $host . '/favicon.ico' : '');
+          ?>
+            <a class="cb-friend-pill" href="<?= h($link['url']) ?>" target="_blank" rel="nofollow noopener" title="<?= h($link['name'] . (trim((string)($link['desc'] ?? '')) !== '' ? ' · ' . $link['desc'] : '')) ?>">
+              <?php if ($linkIcon !== ''): ?><img class="cb-friend-pill__ico" src="<?= h($linkIcon) ?>" alt="" loading="lazy" onerror="this.style.display='none'"><?php endif; ?>
+              <span><?= h($link['name']) ?></span>
+            </a>
+          <?php endforeach; ?>
+          <a class="cb-friend-pill cb-friend-pill--apply" href="<?= h(url('friend-links')) ?>">+ <?= L('申请友链') ?></a>
+        </div>
+      </div>
+    <?php endif; ?>
   </div>
 
   <?php if ($sidebarOn && !$island): ?>
@@ -528,20 +568,15 @@ if ($forumHeaderBg !== '#f7f8fa') { $vars .= "--cb-forum-head-bg:{$forumHeaderBg
 </main>
 
 <?php
-// 双栏布局：页脚上方增加统计 / 友情链接面板
+// 页脚上方面板：论坛统计只在单栏显示（双栏/三栏侧栏已有统计），友链条已放进主内容网格。
 $footerStats = null;
-$footerLinks = [];
-if ($single) {
-    if ((int)config('single_stats_panel', 1) === 1) {
-        $footerStats = \App\Services\FooterStats::stats();
-    }
-    if ((int)config('single_links_panel', 1) === 1) {
-        $footerLinks = \App\Services\FooterStats::links();
-    }
+if ($single && (int)config('single_stats_panel', 1) === 1) {
+    $footerStats = \App\Services\FooterStats::stats();
 }
 ?>
 <?php if ($footerStats): ?>
 <div class="cb-footer-panels">
+  <?php if ($footerStats): ?>
   <div class="cb-card">
     <div class="cb-card__header"><?= L('论坛统计') ?><button class="cb-forum-toggle" type="button" title="<?= L('收起 / 展开') ?>" aria-label="<?= L('收起 / 展开') ?>" data-toggle-panel="footer-stats-body" aria-expanded="true"></button></div>
     <div class="cb-card__body" id="footer-stats-body">
@@ -560,27 +595,6 @@ if ($single) {
       <?php endif; ?>
     </div>
   </div>
-  <?php if ($footerLinks): ?>
-    <div class="cb-card">
-      <div class="cb-card__header"><?= L('友情链接') ?><button class="cb-forum-toggle" type="button" title="<?= L('收起 / 展开') ?>" aria-label="<?= L('收起 / 展开') ?>" data-toggle-panel="footer-links-body" aria-expanded="true"></button></div>
-      <div class="cb-card__body" id="footer-links-body">
-        <div class="cb-friend-list">
-          <?php foreach ($footerLinks as $link):
-            $host = (string)(parse_url($link['url'], PHP_URL_HOST) ?: '');
-            $icon = trim((string)($link['icon'] ?? ''));
-            $favicon = $icon !== '' ? $icon : ($host !== '' ? 'https://' . $host . '/favicon.ico' : '');
-          ?>
-            <div class="cb-friend-item">
-              <?php if ($favicon !== ''): ?><img class="cb-friend-ico" src="<?= h($favicon) ?>" alt="" loading="lazy" onerror="this.style.visibility='hidden'"><?php endif; ?>
-              <div class="cb-friend-main">
-                <h5><a href="<?= h($link['url']) ?>" target="_blank" rel="nofollow noopener"><?= h($link['name']) ?></a></h5>
-                <?php if (trim((string)($link['desc'] ?? '')) !== ''): ?><p><?= h((string)$link['desc']) ?></p><?php endif; ?>
-              </div>
-            </div>
-          <?php endforeach; ?>
-        </div>
-      </div>
-    </div>
   <?php endif; ?>
 </div>
 <?php endif; ?>
@@ -603,6 +617,7 @@ if ($single) {
           <?= cb_icon('rss') ?><span>RSS</span>
         </a>
       <?php endif; ?>
+      <a class="cb-footer__license" href="<?= h(url('friend-links')) ?>"><?= L('申请友链') ?></a>
       <?php if ((int)config('footer_show_jail', 1) === 1): ?>
         <a class="cb-footer__license" href="<?= h(url('jail')) ?>"><?= L('小黑屋') ?></a>
       <?php endif; ?>
@@ -648,15 +663,16 @@ $cbInfoUnread = (int)$unread + (int)$unreadMsg;
   </a>
 </nav>
 
-<script src="<?= h(theme_asset('js/app.js') . '?v=' . CB_VERSION) ?>"></script>
+<script src="<?= h(theme_asset_v('js/app.js')) ?>"></script>
+<script src="<?= h(theme_asset_v('js/live.js')) ?>"></script>
 <?php
 // 编辑器脚本：页面内容里出现 data-editor 即加载（模板内定义的 $load_editor 不会回传到这里）
 $needEditor = !empty($load_editor) || str_contains((string)($content ?? ''), 'data-editor');
 ?>
 <?php if ($needEditor): ?>
 <?php cb_icon_preload(cb_editor_icons()); ?>
-<script src="<?= h(theme_asset('js/yitext.js') . '?v=' . CB_VERSION) ?>"></script>
-<script src="<?= h(theme_asset('js/editor.js') . '?v=' . CB_VERSION) ?>"></script>
+<script src="<?= h(theme_asset_v('js/yitext.js')) ?>"></script>
+<script src="<?= h(theme_asset_v('js/editor.js')) ?>"></script>
 <?php endif; ?>
 <?= config('footer_code', '') ?>
 <?php if ($currentUser): ?><?php cb_icon_preload(['bell', 'thumbs-up', 'comment', 'reply', 'mail', 'shield', 'star', 'calendar', 'user']); ?><?php endif; ?>

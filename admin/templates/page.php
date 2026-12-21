@@ -39,7 +39,7 @@ if (str_starts_with($trimmed, '<form')) {
     $body = '<div class="adm-panel" data-page-panel>'
         . '<div class="adm-panel-head">' . h($pageTitle !== '' ? $pageTitle : '设置') . '</div>'
         . '<div class="adm-panel-body">' . $body . '</div></div>';
-} elseif (strpos($body, '<div class="adm-panel"') === false) {
+} elseif (strpos($body, '<div class="adm-panel"') === false && strpos($body, 'class="adm-stats"') === false && strpos($body, 'class="adm-tabs"') === false) {
     // 提示条 + 表单等没有现成面板的页面，整体包成带标题的面板
     $body = '<div class="adm-panel" data-page-panel>'
         . '<div class="adm-panel-head">' . h($pageTitle !== '' ? $pageTitle : '设置') . '</div>'

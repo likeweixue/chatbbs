@@ -64,8 +64,10 @@ class Upload
         if (!move_uploaded_file((string)$file['tmp_name'], $target)) {
             return [false, '文件保存失败'];
         }
-        // 安全：去掉执行位
-        @chmod($target, 0644);
+        // 安全：去掉执行位（用完全限定名，避免被同命名空间下的函数解析干扰）
+        if (function_exists('chmod')) {
+            @\chmod($target, 0644);
+        }
         self::writeGuard($dir);
 
         $isImage = in_array($ext, self::$imageExt, true);
@@ -99,7 +101,9 @@ class Upload
         if (@file_put_contents($target, $binary) === false) {
             return [false, '保存失败'];
         }
-        @chmod($target, 0644);
+        if (function_exists('chmod')) {
+            @\chmod($target, 0644);
+        }
         self::writeGuard(self::spaceDir($space));
         return [true, [
             'name' => $basename,
@@ -154,13 +158,30 @@ class Upload
     public static function writeGuard(string $dir): void
     {
         $ht = rtrim($dir, '/') . '/.htaccess';
-        if (!is_file($ht)) {
-            @file_put_contents($ht, "# ChatBBS 上传目录安全规则\n"
-                . "php_flag engine off\n"
-                . "<FilesMatch \"\\.(php|php3|php4|php5|php7|phtml|phar|pht|pl|cgi|asp|aspx|jsp)$\">\n"
-                . "  Deny from all\n"
-                . "</FilesMatch>\n"
-                . "Options -Indexes\n");
+        $rule = "# ChatBBS 上传目录安全规则\n"
+            . "Options -Indexes\n"
+            . "<FilesMatch \"\\.(php|php3|php4|php5|php7|phtml|phar|pht|pl|cgi|asp|aspx|jsp)$\">\n"
+            . "  <IfModule mod_authz_core.c>\n"
+            . "    Require all denied\n"
+            . "  </IfModule>\n"
+            . "  <IfModule !mod_authz_core.c>\n"
+            . "    Deny from all\n"
+            . "  </IfModule>\n"
+            . "</FilesMatch>\n"
+            . "# 注意：不要在 .htaccess 里写 php_flag。FastCGI / mod_fcgid / PHP-FPM 下\n"
+            . "# php_flag 会导致整目录（含图片）返回 500，图片将全部无法访问。\n"
+            . "<IfModule mod_php.c>\n"
+            . "  php_flag engine off\n"
+            . "</IfModule>\n"
+            . "<IfModule mod_php7.c>\n"
+            . "  php_flag engine off\n"
+            . "</IfModule>\n";
+        // 旧规则里裸写的 php_flag 在 FastCGI 环境会造成 500，发现即重写
+        if (!is_file($ht) || strpos((string)@file_get_contents($ht), 'php_flag engine off') !== false) {
+            $old = is_file($ht) ? (string)@file_get_contents($ht) : '';
+            if ($old === '' || strpos($old, '<IfModule mod_php') === false) {
+                @file_put_contents($ht, $rule);
+            }
         }
         $ini = rtrim($dir, '/') . '/.user.ini';
         if (!is_file($ini)) {

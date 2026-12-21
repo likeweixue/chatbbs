@@ -6,9 +6,34 @@
   var API = window.CB_API_BASE || (SITE + '/');
   var CSRF = window.CB_CSRF || '';
 
-  var EMOJIS = ['😀', '😂', '🤣', '😊', '😍', '🥰', '😘', '😎', '🤔', '😅', '😭', '😡', '👍', '👏', '🙏', '💪',
-    '🎉', '🔥', '✨', '💡', '⭐', '❤️', '💔', '🌈', '🍺', '🍎', '🐶', '🐱', '🚀', '⚡', '✅', '❌',
-    '❓', '❗', '💯', '🤝', '👀', '🧠', '📚', '💻', '📌', '📎', '🛠️', '⚙️', '📅', '📝'];
+  /* 表情资源：统一放在站点 static/emoji/ 文件夹（emoji.json 清单 + SVG 表情图片） */
+  var EMOJI_ROOT = (SITE && SITE.charAt(SITE.length - 1) === '/' ? SITE : (SITE ? SITE + '/' : '/')) + 'static/emoji/';
+  var emojiManifest = null;
+  var emojiWaiters = null;
+  function loadEmojiManifest(done) {
+    if (emojiManifest && emojiManifest.length) { done(emojiManifest); return; }
+    // 页面若已内联表情数据（布局统一注入，省一次请求且不怕竞态），直接拿来用
+    if (!emojiManifest && window.CB_EMOJI_DATA && window.CB_EMOJI_DATA.length) {
+      var items = [];
+      window.CB_EMOJI_DATA.forEach(function (it) {
+        if (it && it[0] && it[1]) {
+          items.push({ char: it[0], url: it[1], name: it[2] || '' });
+        }
+      });
+      if (items.length) { emojiManifest = [{ key: 'all', name: '', items: items }]; done(emojiManifest); return; }
+    }
+    if (emojiWaiters) { emojiWaiters.push(done); return; }
+    emojiWaiters = [done];
+    fetch(EMOJI_ROOT + 'emoji.json', { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { emojiManifest = (d && d.categories) ? d.categories : []; })
+      .catch(function () { emojiManifest = []; })
+      .then(function () {
+        var list = emojiWaiters || [];
+        emojiWaiters = null;
+        list.forEach(function (fn) { fn(emojiManifest); });
+      });
+  }
 
   /* 线性图标：<svg><use href="#i-xxx"/></svg>（viewBox 需与 sprite 一致，24x24） */
   function ico(name) {
@@ -27,6 +52,13 @@
     if (b <= 0) return '';
     return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB';
   }
+
+  /* 附件库「查看」：可在浏览器里直接看内容的文本类扩展名 */
+  var TEXT_PREVIEW_EXT = ['txt', 'md', 'markdown', 'log', 'json', 'csv', 'tsv', 'xml', 'yml', 'yaml',
+    'ini', 'conf', 'cfg', 'sh', 'bash', 'bat', 'cmd', 'ps1', 'sql', 'js', 'ts',
+    'css', 'scss', 'less', 'html', 'htm', 'php', 'py', 'rb', 'go', 'rs', 'java',
+    'c', 'h', 'cpp', 'hpp', 'cs', 'jsx', 'tsx', 'vue', 'svelte', 'env', 'properties',
+    'toml', 'rst', 'tex', 'diff', 'patch', 'srt', 'vtt', 'gitignore'];
 
   /* ================================================================== */
   function Editor(el, opts) {
@@ -58,6 +90,12 @@
     }
     var self = this;
     this.area.querySelectorAll('[data-img-ph]').forEach(function (ph) { self.bindImagePlaceholder(ph); });
+    /* 表情清单：编辑区内的表情统一渲染成 Twemoji 图片，
+       与选择面板、正文成品保持同一套图形，避免"面板一个样、正文另一个样"。 */
+    loadEmojiManifest(function (cats) {
+      self.setEmojiIndex(cats);
+      self.renderEmojiInArea();
+    });
   }
 
   Editor.prototype.build = function () {
@@ -1010,7 +1048,22 @@
   Editor.prototype.bind = function () {
     var self = this;
 
-    this.area.addEventListener('input', function () { self.sync(); self.scheduleForbiddenCheck(); self.schedulePreview(); });
+    this.area.addEventListener('input', function () {
+      // 输入后 DOM 已是最终状态，这里刷新光标最可靠。尤其中文输入法：keyup 往往在
+      // 组合拼音阶段触发，保存的是临时文本里的位置，等汉字上屏后就偏了（表情插到前一位）。
+      self.saveRange();
+      self.sync();
+      self.scheduleForbiddenCheck();
+      self.schedulePreview();
+      // 手输 / 粘贴进来的 emoji 字符也换成图片，保证和面板里看到的一致
+      self.scheduleEmojiRender();
+    });
+    // 输入法上屏（候选确认）后光标才落在最终字符之后。用 setTimeout(0) 等浏览器
+    // 完成组合文本的 DOM 替换再保存，否则此刻 selection 还停在旧节点上，会偏一位。
+    this.area.addEventListener('compositionend', function () {
+      setTimeout(function () { self.saveRange(); }, 0);
+      setTimeout(function () { self.saveRange(); }, 30); // 兜底：部分浏览器上屏有延迟
+    });
     this.area.addEventListener('blur', function () { self.sync(); });
     this.mdArea.addEventListener('input', function () {
       self.mdBuf = self.mdArea.value; self.sync(); self.scheduleForbiddenCheck(); self.schedulePreview();
@@ -1025,14 +1078,14 @@
 
     this.mdArea.addEventListener('blur', function () { self.mdBuf = self.mdArea.value; self.sync(); });
 
-    /* 图片：点击出现尺寸框，悬停显示替换 */
+    /* 图片：点击出现尺寸框，悬停显示替换（表情图除外，它当普通文字处理） */
     this.area.addEventListener('click', function (e) {
       var img = e.target.closest ? e.target.closest('img') : null;
-      if (img && self.area.contains(img)) { self.selectImage(img); return; }
+      if (img && self.area.contains(img) && !img.hasAttribute('data-emoji-char')) { self.selectImage(img); return; }
     });
     this.area.addEventListener('mouseover', function (e) {
       var img = e.target.closest ? e.target.closest('img') : null;
-      if (img && self.area.contains(img)) { self.showReplace(img); }
+      if (img && self.area.contains(img) && !img.hasAttribute('data-emoji-char')) { self.showReplace(img); }
     });
     this.area.addEventListener('mouseout', function (e) {
       var img = e.target.closest ? e.target.closest('img') : null;
@@ -1114,6 +1167,13 @@
   Editor.prototype.sync = function () {
     var html = this.mode === 'rich' ? this.area.innerHTML : (this.mode === 'bbcode' ? this.bbcodeToHtml(this.mdArea.value) : (this.mode === 'easytext' ? this.easyToHtml(this.mdArea.value) : ''));
     var text = this.mode === 'rich' ? (this.area.textContent || '') : this.mdArea.value;
+    // 编辑区里的表情以 Twemoji 图片呈现（与选择面板、正文成品完全一致），
+    // 但入库必须是原始字符 —— 这里把 <img data-emoji-char> 还原成字符，
+    // 避免正文里混进一堆 <img> 标签，也保证微信/邮件等纯文本场景能正常显示。
+    if (this.mode === 'rich') {
+      html = this.emojiImagesToChars(html);
+      text = this.emojiImagesToChars(text);
+    }
     if (this.mode === 'rich') {
       this.htmlBuf = html;
     } else if (this.mode === 'markdown') {
@@ -1128,6 +1188,162 @@
     if (fmt) { fmt.value = this.mode === 'markdown' ? 'markdown' : 'rich'; }
     if (this.counter) { this.counter.textContent = text.length + cbT(' 字'); }
   };
+
+  /**
+   * 把编辑区里的表情图片还原成原始字符（用于 sync 输出）
+   */
+  Editor.prototype.emojiImagesToChars = function (s) {
+    if (!s || s.indexOf('data-emoji-char') < 0) { return s; }
+    var box = document.createElement('div');
+    box.innerHTML = s;
+    var imgs = box.querySelectorAll('img[data-emoji-char]');
+    for (var i = 0; i < imgs.length; i++) {
+      var ch = imgs[i].getAttribute('data-emoji-char') || '';
+      // 直接落成文本节点，避免字符被二次转义
+      imgs[i].parentNode.replaceChild(document.createTextNode(ch), imgs[i]);
+    }
+    return box.innerHTML;
+  };
+
+  /**
+   * 把编辑区里的表情字符换成 Twemoji 图片（仅用于显示）
+   *
+   * 只处理文本节点，跳过已生成的图片与代码块，避免把代码里的字符也换掉。
+   */
+  /**
+   * 输入防抖：手输 / 粘贴的 emoji 换成图片
+   *
+   * 必须防抖 —— 每敲一个字符就重排整个编辑区会导致光标跳动、输入卡顿。
+   * 渲染前保存光标，渲染后按文本偏移量还原，保证连续打字不丢焦点。
+   */
+  Editor.prototype.scheduleEmojiRender = function () {
+    var self = this;
+    if (this.emojiRenderTimer) { clearTimeout(this.emojiRenderTimer); }
+    this.emojiRenderTimer = setTimeout(function () {
+      self.renderEmojiInArea();
+    }, 260);
+  };
+
+  /**
+   * 用「纯文本字符偏移量」记录光标：重建 DOM 后节点引用会失效，
+   * 只有偏移量能跨重建稳定还原，避免打字时表情把光标顶到前一位。
+   */
+  Editor.prototype.caretOffset = function () {
+    if (!this.area) { return null; }
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) { return null; }
+    var r = sel.getRangeAt(0);
+    if (!this.area.contains(r.startContainer)) { return null; }
+    // 选区落在非文本容器（如 img 之间）时，用 Range 累加其前方文本长度
+    var pre = r.cloneRange();
+    try { pre.selectNodeContents(this.area); pre.setEnd(r.startContainer, r.startOffset); }
+    catch (e) { return null; }
+    return pre.toString().length;
+  };
+
+  Editor.prototype.restoreCaretOffset = function (offset) {
+    if (offset == null || !this.area) { return; }
+    var walker = document.createTreeWalker(this.area, NodeFilter.SHOW_TEXT, null);
+    var node, remaining = offset, last = null;
+    while ((node = walker.nextNode())) {
+      var len = node.nodeValue.length;
+      if (remaining <= len) {
+        var r = document.createRange();
+        r.setStart(node, remaining); r.collapse(true);
+        var sel = window.getSelection();
+        if (sel) { sel.removeAllRanges(); sel.addRange(r); }
+        this.saveRange();
+        return;
+      }
+      remaining -= len;
+      last = node;
+    }
+    // 超出末尾：放到最后
+    if (last) {
+      var r2 = document.createRange();
+      r2.setStart(last, last.nodeValue.length); r2.collapse(true);
+      var s2 = window.getSelection();
+      if (s2) { s2.removeAllRanges(); s2.addRange(r2); }
+      this.saveRange();
+    }
+  };
+
+  Editor.prototype.renderEmojiInArea = function () {
+    var self = this;
+    if (this.mode !== 'rich' || !this.area || !this._emojiMap) { return; }
+    var map = this._emojiMap;
+    var keys = this._emojiKeys || [];
+    if (!keys.length) { return; }
+    var caret = this.caretOffset(); // 重建前的光标字符偏移
+    var walker = document.createTreeWalker(this.area, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) {
+        if (!n.nodeValue || !/\p{Extended_Pictographic}/u.test(n.nodeValue)) { return NodeFilter.FILTER_REJECT; }
+        var p = n.parentNode;
+        // 代码块 / 已经是表情图，不动
+        while (p && p !== self.area) {
+          if (p.nodeName === 'IMG' || p.nodeName === 'CODE' || p.nodeName === 'PRE') { return NodeFilter.FILTER_REJECT; }
+          p = p.parentNode;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var targets = [];
+    var n;
+    while ((n = walker.nextNode())) { targets.push(n); }
+    targets.forEach(function (node) {
+      var text = node.nodeValue;
+      var frag = '';
+      var i = 0;
+      var changed = false;
+      while (i < text.length) {
+        var hit = null;
+        for (var l = Math.min(16, text.length - i); l >= 1; l--) {
+          var sub = text.substr(i, l);
+          if (map[sub]) { hit = { len: l, meta: map[sub] }; break; }
+        }
+        if (hit) {
+          frag += '<img class="cb-emoji-inline" src="' + hit.meta.src + '"'
+            + ' alt="' + esc(hit.meta.char) + '" data-emoji-char="' + esc(hit.meta.char) + '"'
+            + ' title="' + esc(hit.meta.name || hit.meta.char) + '"'
+            + ' draggable="false" contenteditable="false">';
+          i += hit.len;
+          changed = true;
+        } else {
+          frag += esc(text.charAt(i));
+          i++;
+        }
+      }
+      if (!changed) { return; }
+      var tmp = document.createElement('span');
+      tmp.innerHTML = frag;
+      var parent = node.parentNode;
+      while (tmp.firstChild) { parent.insertBefore(tmp.firstChild, node); }
+      parent.removeChild(node);
+    });
+    // 文本节点被整体替换，原光标引用已失效 —— 按字符偏移还原到重建后的位置
+    if (caret != null) { self.restoreCaretOffset(caret); }
+  };
+
+  /** 建立字符 → 表情元数据索引（图片地址 / 名称） */
+  Editor.prototype.setEmojiIndex = function (cats) {
+    var map = {};
+    var keys = [];
+    (cats || []).forEach(function (cat) {
+      ((cat && cat.items) || []).forEach(function (e) {
+        if (!e || !e.char || !(e.url || e.file)) { return; }
+        if (map[e.char]) { return; }
+        // url 字段来自内联数据（已是完整地址），file 字段来自 emoji.json
+        var src = e.url || (EMOJI_ROOT + encodeURIComponent(e.file));
+        map[e.char] = { src: src, char: e.char, name: e.name || '' };
+        keys.push(e.char);
+      });
+    });
+    // 长字符优先（带变体选择符 / ZWJ 的组合表情要先匹配）
+    keys.sort(function (a, b) { return b.length - a.length; });
+    this._emojiMap = map;
+    this._emojiKeys = keys;
+  };
+
 
   Editor.prototype.getHTML = function () {
     this.sync();
@@ -1167,6 +1383,57 @@
     sel.addRange(r);
   };
 
+  /**
+   * 插入一个表情（面板点选）
+   *
+   * 富文本模式下直接插入 Twemoji 图片 —— 用户点的是哪张图，正文里就是哪张图。
+   * 其它模式（Markdown / BBCode / 易文本）只能存字符，插入原始字符。
+   */
+  Editor.prototype.insertEmoji = function (e) {
+    if (!e || !e.char) { return; }
+    if (this.mode !== 'rich') {
+      this.insertHTML(e.char);
+      return;
+    }
+    var meta = (this._emojiMap && this._emojiMap[e.char]) || null;
+    var src = meta ? meta.src : (e.url || (EMOJI_ROOT + encodeURIComponent(e.file || '')));
+
+    // 直接用 Range API 在光标处插入，不用 execCommand('insertHTML')。
+    // 后者在插入 contenteditable=false 的 <img> 后，selection 落点各浏览器不一致
+    // （有的落在图片前），再 collapse(false) + saveRange 就会把光标记成“前一位”，
+    // 下一次插入就跑到前一个字前面 —— 这正是表情错位的根因。
+    this.restoreRange();
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) { return; }
+    var range = sel.getRangeAt(0);
+    // 选区不在编辑区内则放弃，避免插到面板按钮等外部节点
+    if (!this.area.contains(range.commonAncestorContainer)) { return; }
+
+    range.deleteContents();
+    var img = document.createElement('img');
+    img.className = 'cb-emoji-inline';
+    img.src = src;
+    img.alt = e.char;
+    img.setAttribute('data-emoji-char', e.char);
+    // 悬停只显示中文名：原始字符交给系统字体渲染会和正文 SVG 图不一致
+    var emoName = (meta && meta.name) || e.name || '';
+    img.title = emoName || e.char;
+    img.setAttribute('draggable', 'false');
+    img.setAttribute('contenteditable', 'false');
+    range.insertNode(img);
+
+    // 图片后补一个空格，避免光标卡在图片里；光标精确放到空格之后。
+    var space = document.createTextNode(' ');
+    if (img.parentNode) { img.parentNode.insertBefore(space, img.nextSibling); }
+    var after = document.createRange();
+    after.setStartAfter(img.parentNode ? space : img);
+    after.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(after);
+    this.saveRange();
+    this.sync();
+  };
+
   Editor.prototype.insertHTML = function (html) {
     // Markdown 模式下把 HTML 转成 Markdown 再插入（引用、加粗等都能正确显示）
     if (this.mode === 'markdown') { this.mdInsert(this.htmlToMarkdown(html)); return; }
@@ -1203,7 +1470,13 @@
   Editor.prototype.loadForbidden = function () {
     var self = this;
     if (!window.CB_API_BASE) { return; }
-    fetch(window.CB_API_BASE + 'api/forbidden-words', { credentials: 'same-origin' })
+    // 必须带 X-Requested-With：服务端据此判定为 Ajax 才返回 JSON。
+    // 少了这个头会被当成普通表单提交 → success() 写入 flash 并 302 回原页，
+    // 结果每次刷新发帖页都会冒出一条「操作成功」提示（用户并未做任何操作）。
+    fetch(window.CB_API_BASE + 'api/forbidden-words', {
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
       .then(function (r) { return r.json(); })
       .then(function (res) {
         var words = (res && res.data && res.data.words) || [];
@@ -1506,8 +1779,19 @@
       this.activeImg.style.maxWidth = '';
       this.activeImg.style.width = pct + '%';
     }
+    this.releaseImageHeight(this.activeImg);
     this.sync();
     this.positionImageBox();
+  };
+
+  /**
+   * 图片被手动调整尺寸后，解除编辑区的高度上限
+   * 高度上限只用来兜住「刚插入的超长图」，用户明确要多大就多大
+   * （否则显式宽度会被 max-height 压扁，或被收窄成很小一张）
+   */
+  Editor.prototype.releaseImageHeight = function (img) {
+    if (!img) { return; }
+    img.style.maxHeight = 'none';
   };
 
   Editor.prototype.imgAlign = function (al) {
@@ -1526,9 +1810,11 @@
     if (!this.activeImg) { return; }
     var img = this.activeImg;
     img.style.maxWidth = '55%';
+    img.style.width = '';
     if (fl === 'left') { img.style.float = 'left'; img.style.margin = '0 14px 8px 0'; }
     else if (fl === 'right') { img.style.float = 'right'; img.style.margin = '0 0 8px 14px'; }
     else { img.style.float = ''; img.style.margin = '6px auto'; }
+    this.releaseImageHeight(img);
     this.sync();
     this.positionImageBox();
   };
@@ -1593,6 +1879,7 @@
       var w = Math.max(40, Math.round(startW + delta));
       img.style.maxWidth = '100%';
       img.style.width = w + 'px';
+      self.releaseImageHeight(img);
       self.positionImageBox();
     }
     function up() {
@@ -2018,7 +2305,8 @@
       width: 640,
       render: function (body) {
         body.innerHTML =
-          '<div class="cb-ed-filter">'
+          '<div data-libview>'
+          + '<div class="cb-ed-filter">'
           + '<select data-space class="cb-input" style="width:auto">'
           + '<option value="shared">共享空间</option>'
           + '<option value="private">私人空间</option>'
@@ -2037,7 +2325,9 @@
           + '</div>'
           + '<div class="cb-ed-drop cb-ed-drop--sm" data-drop>' + cbT('点击上传任意格式文件，或拖拽到此处（支持 zip / gz / rar 等压缩包）') + '</div>'
           + '<input type="file" data-file class="hide">'
-          + '<div class="cb-ed-files" data-list><div class="cb-ed-library__tip">加载中…</div></div>';
+          + '<div class="cb-ed-files" data-list><div class="cb-ed-library__tip">加载中…</div></div>'
+          + '</div>'
+          + '<div data-prevview class="hide"></div>';
 
         var list = body.querySelector('[data-list]');
         var spaceSel = body.querySelector('[data-space]');
@@ -2064,18 +2354,13 @@
                 row.innerHTML = '<span class="cb-ed-file__ico">' + (it.is_image ? ico('image') : ico('attachment-file')) + '</span>'
                   + '<span class="cb-ed-file__name" title="' + esc(it.name) + '">' + esc(it.name) + '</span>'
                   + '<span class="cb-ed-file__size">' + fileSize(it.size) + '</span>'
-                  + '<button type="button" class="cb-btn sm cb-ed-file__ins">插入</button>';
+                  + '<button type="button" class="cb-btn sm cb-ed-file__view">' + cbT('查看') + '</button>'
+                  + '<button type="button" class="cb-btn sm cb-ed-file__ins">' + cbT('插入') + '</button>';
+                row.querySelector('.cb-ed-file__view').addEventListener('click', function () {
+                  self.previewAttachment(it, dlg);
+                });
                 row.querySelector('.cb-ed-file__ins').addEventListener('click', function () {
-                  if (self.mode === 'markdown') {
-                    self.mdInsert(it.is_image
-                      ? '![' + (it.name || '图片') + '](' + it.url + ')\n'
-                      : '[' + (it.name || '附件') + '](' + (it.download || it.url) + ')\n');
-                  } else {
-                    self.insertHTML(it.is_image
-                      ? '<p><img src="' + esc(it.url) + '" alt="' + esc(it.name) + '" style="max-width:100%"></p>'
-                      : '<p><a class="cb-attachment" href="' + esc(it.download) + '" target="_blank" rel="noopener">📎 '
-                      + esc(it.name) + '（' + fileSize(it.size) + '）</a></p>');
-                  }
+                  self.insertAttachment(it);
                   dlg.close();
                 });
                 list.appendChild(row);
@@ -2111,32 +2396,261 @@
     });
   };
 
+  /**
+   * 插入附件到编辑器（各模式语法与直接上传保持一致）
+   */
+  Editor.prototype.insertAttachment = function (it) {
+    var name = it.name || (it.is_image ? cbT('图片') : cbT('附件'));
+    var link = it.download || it.url || '';
+    var size = fileSize(it.size);
+    if (this.mode === 'markdown') {
+      this.mdInsert(it.is_image
+        ? '![' + name + '](' + (it.url || '') + ')\n'
+        : '[' + name + '](' + link + ')\n');
+    } else if (this.mode === 'bbcode') {
+      this.mdInsert(it.is_image
+        ? '[img]' + (it.url || '') + '[/img]\n'
+        : '[url=' + link + ']' + name + '[/url]\n');
+    } else if (this.mode === 'easytext') {
+      this.mdInsert(it.is_image
+        ? 'tplj ' + name.replace(/\|/g, ' ') + '|' + (it.url || '') + '\n'
+        : 'fjlj ' + name.replace(/\|/g, ' ') + '|' + link + '\n');
+    } else {
+      this.insertHTML(it.is_image
+        ? '<p><img src="' + esc(it.url) + '" alt="' + esc(it.name) + '" style="max-width:100%"></p>'
+        : '<p><a class="cb-attachment" href="' + esc(link) + '" target="_blank" rel="noopener">📎 '
+        + esc(it.name) + '（' + size + '）</a></p>');
+    }
+  };
+
+  /**
+   * 附件库「查看」：图片大图 / PDF 阅读 / 文本预览 / 其它格式给信息与下载
+   */
+  Editor.prototype.previewAttachment = function (it, dlg) {
+    var self = this;
+    if (!dlg || !dlg.body) { return; }
+    var libView = dlg.body.querySelector('[data-libview]');
+    var prevView = dlg.body.querySelector('[data-prevview]');
+    if (!prevView) { return; }
+
+    var ext = String(it.ext || '').toLowerCase();
+    var isImage = !!it.is_image;
+    var isPdf = ext === 'pdf';
+    var isText = !isImage && !isPdf && TEXT_PREVIEW_EXT.indexOf(ext) >= 0;
+    var src = it.preview || it.url || '';
+    var size = fileSize(it.size);
+    var meta = [
+      cbT('类型') + '：' + (ext ? ext.toUpperCase() : 'FILE'),
+      cbT('大小') + '：' + (size || '-'),
+      cbT('空间') + '：' + (it.space === 'private' ? cbT('私人空间') : cbT('共享空间'))
+    ];
+    if (it.created_at) { meta.push(cbT('上传时间') + '：' + String(it.created_at).slice(0, 16)); }
+
+    var stage;
+    if (isImage) {
+      stage = '<div class="cb-ed-prev__stage"><img class="cb-ed-prev__img" src="' + esc(src) + '" alt="' + esc(it.name) + '"></div>';
+    } else if (isPdf) {
+      stage = '<div class="cb-ed-prev__stage cb-ed-prev__stage--pdf"><iframe class="cb-ed-prev__pdf" src="' + esc(src) + '" title="' + esc(it.name) + '"></iframe></div>';
+    } else if (isText) {
+      stage = '<div class="cb-ed-prev__stage"><pre class="cb-ed-prev__text" data-text>' + cbT('加载中…') + '</pre></div>';
+    } else {
+      stage = '<div class="cb-ed-prev__stage"><div class="cb-ed-prev__none">'
+        + '<span class="cb-ed-prev__ext">' + esc(ext ? ext.toUpperCase() : 'FILE') + '</span>'
+        + '<p>' + cbT('该格式不支持在线预览，请下载后查看。') + '</p></div></div>';
+    }
+
+    prevView.innerHTML = '<div class="cb-ed-prev">'
+      + '<div class="cb-ed-prev__head">'
+      + '<button type="button" class="cb-btn sm" data-back>' + cbT('返回附件库') + '</button>'
+      + '<span class="cb-ed-prev__title" title="' + esc(it.name) + '">' + esc(it.name) + '</span>'
+      + '</div>'
+      + '<div class="cb-ed-prev__meta">' + meta.map(function (m) {
+        return '<span>' + esc(m) + '</span>';
+      }).join('') + '</div>'
+      + stage
+      + '<div class="cb-ed-prev__acts">'
+      + '<button type="button" class="cb-btn sm primary" data-ins>' + cbT('插入到正文') + '</button>'
+      + '<a class="cb-btn sm" href="' + esc(it.download || '#') + '" target="_blank" rel="noopener">' + cbT('下载') + '</a>'
+      + (isImage || isPdf ? '<a class="cb-btn sm" href="' + esc(src) + '" target="_blank" rel="noopener">' + cbT('新窗口打开') + '</a>' : '')
+      + '<button type="button" class="cb-btn sm" data-copy>' + cbT('复制链接') + '</button>'
+      + '</div></div>';
+
+    if (libView) { libView.classList.add('hide'); }
+    prevView.classList.remove('hide');
+
+    prevView.querySelector('[data-back]').addEventListener('click', function () {
+      prevView.classList.add('hide');
+      prevView.innerHTML = '';
+      if (libView) { libView.classList.remove('hide'); }
+    });
+
+    prevView.querySelector('[data-ins]').addEventListener('click', function () {
+      self.insertAttachment(it);
+      dlg.close();
+    });
+
+    var copyBtn = prevView.querySelector('[data-copy]');
+    copyBtn.addEventListener('click', function () {
+      var text = it.space === 'private' ? src : (it.url || src);
+      var old = copyBtn.textContent;
+      function done() {
+        copyBtn.textContent = cbT('已复制');
+        setTimeout(function () { copyBtn.textContent = old; }, 1500);
+      }
+      function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); done(); } catch (e) {}
+        ta.remove();
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(fallback);
+      } else {
+        fallback();
+      }
+    });
+
+    var img = prevView.querySelector('.cb-ed-prev__img');
+    if (img) {
+      img.addEventListener('click', function () { self.lightbox(src, it.name); });
+    }
+
+    if (isText) {
+      var pre = prevView.querySelector('[data-text]');
+      fetch(src, { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+        .then(function (r) {
+          if (!r.ok) { throw new Error('preview failed'); }
+          return r.text();
+        })
+        .then(function (txt) {
+          if (!pre) { return; }
+          pre.textContent = txt || cbT('（空文件）');
+        })
+        .catch(function () {
+          if (!pre) { return; }
+          pre.textContent = cbT('预览失败，可能是权限不足或文件已被清理');
+        });
+    }
+  };
+
+  /**
+   * 图片大图查看（覆盖在弹窗之上，ESC 只关大图）
+   */
+  Editor.prototype.lightbox = function (src, alt) {
+    var old = document.querySelector('.cb-ed-lightbox');
+    if (old) { old.remove(); }
+    var box = document.createElement('div');
+    box.className = 'cb-ed-lightbox';
+    box.innerHTML = '<button type="button" class="cb-ed-lightbox__close" aria-label="' + cbT('关闭') + '">×</button>'
+      + '<img src="' + esc(src) + '" alt="' + esc(alt || '') + '">';
+    function close() {
+      box.remove();
+      document.removeEventListener('keydown', onKey, true);
+    }
+    function onKey(e) {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        close();
+      }
+    }
+    // 捕获阶段拦截 ESC，避免连带关掉附件库弹窗
+    document.addEventListener('keydown', onKey, true);
+    box.addEventListener('click', close);
+    document.body.appendChild(box);
+  };
+
   Editor.prototype.emoji = function () {
     var self = this;
+    var old = document.querySelector('.cb-emoji-panel');
+    if (old) { old.remove(); }
     var panel = document.createElement('div');
     panel.className = 'cb-emoji-panel';
-    panel.style.position = 'absolute';
-    EMOJIS.forEach(function (e) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = e;
-      b.addEventListener('mousedown', function (ev) {
-        ev.preventDefault();
-        self.insertHTML(e);
-        panel.remove();
-      });
-      panel.appendChild(b);
-    });
+    panel.innerHTML = '<div class="cb-emoji-scroll"><div class="cb-emoji-empty">' + cbT('表情加载中…') + '</div></div>'
+      + '<div class="cb-emoji-label" data-emoji-label>' + cbT('把鼠标移到表情上查看名称') + '</div>';
     var rect = this.wrap.getBoundingClientRect();
-    panel.style.left = rect.left + 'px';
+    panel.style.left = Math.max(8, Math.min(rect.left + window.scrollX, window.innerWidth - 372)) + 'px';
     panel.style.top = (rect.bottom + window.scrollY + 4) + 'px';
     document.body.appendChild(panel);
-    setTimeout(function () {
-      document.addEventListener('mousedown', function h() {
-        panel.remove();
-        document.removeEventListener('mousedown', h);
+
+    var scroll = panel.querySelector('.cb-emoji-scroll');
+    var label = panel.querySelector('[data-emoji-label]');
+    var labelTip = label ? label.textContent : '';
+    // 悬停显示中文名称（清单里每个表情都有 name）
+    scroll.addEventListener('mouseover', function (e) {
+      var b = e.target.closest('button[data-emoji]');
+      if (label && b) { label.textContent = b.getAttribute('title') || ''; }
+    });
+    scroll.addEventListener('mouseleave', function () {
+      if (label) { label.textContent = labelTip; }
+    });
+
+    loadEmojiManifest(function (cats) {
+      if (!panel.parentNode) { return; }
+      if (!cats || !cats.length) {
+        scroll.innerHTML = '<div class="cb-emoji-empty">' + cbT('未找到表情文件：static/emoji/emoji.json') + '</div>';
+        return;
+      }
+      scroll.innerHTML = '';
+      cats.forEach(function (cat) {
+        var items = (cat && cat.items) || [];
+        if (!items.length) { return; }
+        var group = document.createElement('div');
+        group.className = 'cb-emoji-group';
+        var title = document.createElement('div');
+        title.className = 'cb-emoji-group__title';
+        title.textContent = cat.name || '';
+        group.appendChild(title);
+        var grid = document.createElement('div');
+        grid.className = 'cb-emoji-grid';
+        items.forEach(function (e) {
+          // CB_EMOJI_DATA 内联数据只有 url，emoji.json 提供 file，两种都要支持
+          if (!e || !e.char || !(e.url || e.file)) { return; }
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.title = e.name || '';
+          b.setAttribute('aria-label', e.name || '');
+          b.setAttribute('data-emoji', e.char);
+          var img = document.createElement('img');
+          img.src = e.url || (EMOJI_ROOT + encodeURIComponent(e.file));
+          img.alt = e.name || '';
+          img.loading = 'lazy';
+          img.draggable = false;
+          b.appendChild(img);
+          b.addEventListener('mousedown', function (ev) {
+            ev.preventDefault();
+            // 关键：点面板按钮时刷新光标位置。savedRange 可能是打开面板那一刻的旧值，
+            // 若期间用户移动过光标，直接用旧值会把表情插到前一位。preventDefault 已经
+            // 阻止了焦点转移，此时取到的选区就是用户最后停留的真实位置。
+            if (self.mode === 'rich' && window.getSelection && window.getSelection().rangeCount) {
+              var cur = window.getSelection().getRangeAt(0);
+              if (self.area.contains(cur.commonAncestorContainer)) {
+                self.savedRange = cur.cloneRange();
+              }
+            }
+            // 插入的就是面板里这一张图：所见即所得。
+            // 入库时 sync() 会把 <img data-emoji-char> 还原成原始字符。
+            self.insertEmoji(e);
+            panel.remove();
+          });
+          grid.appendChild(b);
+        });
+        group.appendChild(grid);
+        scroll.appendChild(group);
       });
-    }, 50);
+    });
+
+    setTimeout(function () {
+      document.addEventListener('mousedown', function h(ev) {
+        if (!panel.contains(ev.target)) {
+          panel.remove();
+          document.removeEventListener('mousedown', h);
+        }
+      });
+    }, 60);
   };
 
   /**

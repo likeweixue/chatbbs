@@ -11,6 +11,7 @@ use App\Core\Request;
 use App\Core\Security;
 use App\Models\Currency;
 use App\Models\Medal;
+use App\Models\Notification;
 use App\Models\User;
 use App\Services\Level;
 
@@ -123,6 +124,8 @@ class UserAdminController extends BaseAdmin
             ['name' => 'username', 'label' => '用户名'],
             ['name' => 'nickname', 'label' => '昵称'],
             ['name' => 'email', 'label' => '邮箱'],
+            ['name' => 'avatar', 'label' => '头像', 'type' => 'image', 'tip' => '可填图片地址或点右侧上传文件；勾选下方「恢复默认头像」可清除自定义头像', 'preview' => fn($v) => \avatar_url((string)$v)],
+            ['name' => 'avatar_reset', 'label' => '恢复默认头像', 'type' => 'switch'],
         ];
         if ($id === 0) {
             $fields[] = ['name' => 'password', 'label' => '初始密码', 'type' => 'password'];
@@ -168,6 +171,9 @@ class UserAdminController extends BaseAdmin
         $username = $this->pure('username', 50);
         $email = $this->pure('email', 120);
 
+        // 头像：上传文件优先，其次自定义链接，若勾选「恢复默认头像」则清空
+        $avatarValue = $this->resolveAvatar($id);
+
         if ($id > 0) {
             $data = [
                 'username' => $username,
@@ -183,8 +189,16 @@ class UserAdminController extends BaseAdmin
                 'signature' => $this->pure('signature', 255),
                 'bio' => $this->pure('bio', 500),
             ];
+            if ($avatarValue !== null) {
+                $data['avatar'] = $avatarValue;
+            }
+            $oldUser = User::find($id);
+            $oldMedals = Medal::idsForUser($id);
             User::update($id, $data);
-            Medal::setForUser($id, (array)Request::post('medals', []));
+            $newMedals = array_values(array_filter(array_map('intval', (array)Request::post('medals', []))));
+            Medal::setForUser($id, $newMedals);
+            $this->notifyMedalChange($id, $oldMedals, $newMedals);
+            $this->notifyStatusChange($id, (int)$data['status'], (int)($oldUser['status'] ?? 1));
             $this->log('编辑用户', $username);
             $this->back('用户资料已保存');
         }
@@ -196,7 +210,7 @@ class UserAdminController extends BaseAdmin
         if (User::findByUsername($username) || User::findByEmail($email)) {
             $this->back('用户名或邮箱已存在', 'error');
         }
-        $newId = User::create([
+        $newData = [
             'username' => $username,
             'nickname' => $this->pure('nickname', 50) ?: $username,
             'email' => $email,
@@ -211,10 +225,102 @@ class UserAdminController extends BaseAdmin
             'signature' => $this->pure('signature', 255),
             'bio' => $this->pure('bio', 500),
             'email_verified' => 1,
-        ]);
+        ];
+        if ($avatarValue !== null) {
+            $newData['avatar'] = $avatarValue;
+        }
+        $newId = User::create($newData);
         Medal::setForUser((int)$newId, (array)Request::post('medals', []));
         $this->log('新增用户', $username);
         $this->back('用户已创建');
+    }
+
+    /**
+     * 勋章变更通知（新增授予 / 移除）
+     *
+     * @param int[] $old
+     * @param int[] $new
+     */
+    private function notifyMedalChange(int $userId, array $old, array $new): void
+    {
+        $adminId = (int)(\App\Core\Auth::id() ?? 0);
+        if ($userId <= 0 || $userId === $adminId) {
+            return;
+        }
+        $added = array_values(array_diff($new, $old));
+        $removed = array_values(array_diff($old, $new));
+        foreach ($added as $mid) {
+            $medal = Medal::find((int)$mid);
+            if (!$medal) {
+                continue;
+            }
+            Notification::safe($userId, 'medal', '你获得了新勋章', '恭喜获得「' . (string)$medal['name'] . '」勋章', url('user/' . $userId), $adminId);
+        }
+        foreach ($removed as $mid) {
+            $medal = Medal::find((int)$mid);
+            if (!$medal) {
+                continue;
+            }
+            Notification::safe($userId, 'medal', '你的勋章已被移除', '「' . (string)$medal['name'] . '」勋章已被管理员移除', url('user/' . $userId), $adminId);
+        }
+    }
+
+    /**
+     * 账号状态变更通知（正常 / 禁用）
+     */
+    private function notifyStatusChange(int $userId, int $newStatus, int $oldStatus): void
+    {
+        if ($userId <= 0 || $oldStatus < 0 || $newStatus === $oldStatus) {
+            return;
+        }
+        if ($newStatus !== 1) {
+            Notification::safe($userId, 'security', '你的账号已被禁用', '如对处理有疑问，请联系站点管理员。', 'notifications', (int)(\App\Core\Auth::id() ?? 0));
+            return;
+        }
+        $user = User::find($userId);
+        // 禁用恢复为正常时也提示一下
+        if ($user) {
+            Notification::safe($userId, 'security', '你的账号已恢复正常', '账号已解除限制，可以正常使用。', 'notifications', (int)(\App\Core\Auth::id() ?? 0));
+        }
+    }
+
+    /**
+     * 解析后台编辑用户时的头像：
+     * - 上传文件优先（存到 avatars 空间）
+     * - 否则使用填写的 http(s) 链接
+     * - 勾选「恢复默认头像」则返回空串
+     * - 未做任何改动时返回 null（不更新该字段）
+     */
+    private function resolveAvatar(int $userId): ?string
+    {
+        if (Request::bool('avatar_reset')) {
+            if ($userId > 0) {
+                $old = User::find($userId);
+                if (!empty($old['avatar']) && !preg_match('#^https?://#i', (string)$old['avatar'])) {
+                    \App\Core\Upload::delete('avatars', (string)$old['avatar']);
+                }
+            }
+            return '';
+        }
+        $file = Request::file('avatar_file');
+        if ($file) {
+            [$ok, $res] = \App\Core\Upload::save($file, 'avatars', $userId);
+            if (!$ok) {
+                $this->back((string)$res, 'error');
+            }
+            if ($userId > 0) {
+                $old = User::find($userId);
+                if (!empty($old['avatar']) && !preg_match('#^https?://#i', (string)$old['avatar'])) {
+                    \App\Core\Upload::delete('avatars', (string)$old['avatar']);
+                }
+            }
+            return (string)$res['path'];
+        }
+        $url = trim((string)Request::post('avatar', ''));
+        if ($url !== '' && preg_match('#^https?://#i', $url) && filter_var($url, FILTER_VALIDATE_URL)) {
+            return mb_substr($url, 0, 240);
+        }
+        return null;
     }
 
     public function userPassword(): void
@@ -303,7 +409,10 @@ class UserAdminController extends BaseAdmin
         switch ($act) {
             case 'enable':
                 Database::query('UPDATE ' . Database::table('users') . ' SET status = 1 WHERE id IN (' . $in . ')');
-                foreach ($ids as $uid) { \App\Models\Ban::unban((int)$uid); }
+                foreach ($ids as $uid) {
+                    \App\Models\Ban::unban((int)$uid);
+                    Notification::safe((int)$uid, 'security', '你的账号已恢复正常', '账号已解除限制，可以正常使用。', 'notifications', (int)($operator['id'] ?? 0));
+                }
                 break;
             case 'disable':
                 Database::query('UPDATE ' . Database::table('users') . ' SET status = 2 WHERE id IN (' . $in . ')');
@@ -326,6 +435,14 @@ class UserAdminController extends BaseAdmin
             $users = Database::fetchAll('SELECT id, username, nickname FROM ' . Database::table('users') . ' WHERE id IN (' . $in . ')');
             foreach ($users as $u) {
                 \App\Models\Ban::record((int)$u['id'], (string)$u['username'], $banAction, '后台批量操作', null, $operator);
+                Notification::safe(
+                    (int)$u['id'],
+                    'security',
+                    $banAction === 'mute' ? '你已被禁言' : '你的账号已被封禁',
+                    $banAction === 'mute' ? '你暂时无法发言，如有疑问请联系管理员。' : '你的账号已被禁止访问，如有疑问请联系管理员。',
+                    'notifications',
+                    (int)($operator['id'] ?? 0)
+                );
             }
         }
         $this->log('用户批量操作', $act . ':' . $in);
@@ -354,7 +471,7 @@ class UserAdminController extends BaseAdmin
                 ['key' => 'sort_order', 'label' => '排序', 'width' => '70px'],
             ],
             'actions' => [
-                ['label' => '编辑', 'url' => admin_url('groups/edit/{id}')],
+                ['label' => '编辑', 'url' => admin_url('groups?edit={id}')],
                 ['label' => '删除', 'url' => admin_url('groups/delete/{id}'), 'type' => 'post', 'class' => 'danger', 'confirm' => '确定删除该用户组？'],
             ],
         ]);
@@ -717,8 +834,16 @@ class UserAdminController extends BaseAdmin
         return $this->pageView('货币管理', 'currency', $html);
     }
 
-    /* ================== 私信管理 ================== */
+    /* ================== 私信管理（已迁移到聊天管理工作台） ================== */
     public function messages(): string
+    {
+        // 兼容旧链接：统一跳转到三栏式聊天管理工作台
+        header('Location: ' . admin_url('chat-manage'));
+        exit;
+    }
+
+    /* 旧私信管理方法保留但不再使用（保留路由兼容历史表单） */
+    private function legacyMessages(): string
     {
         $mt = Database::table('private_messages');
         $p = $this->queryPage(
@@ -798,7 +923,11 @@ class UserAdminController extends BaseAdmin
     {
         $opts = [];
         foreach (Medal::all() as $m) {
-            $opts[(int)$m['id']] = (string)$m['name'];
+            $opts[(int)$m['id']] = [
+                'label' => (string)$m['name'],
+                'image' => (string)($m['image'] ?? ''),
+                'tag' => (int)($m['is_default'] ?? 0) === 1 ? '默认' : '',
+            ];
         }
         return $opts;
     }

@@ -77,6 +77,7 @@ Router::post('/tags/settings', $C . 'ContentMoreController@tagSettings', ['csrf'
 
     Router::get('/reports', $C . 'ContentMoreController@reports');
     Router::get('/reports/view/{id}', $C . 'ContentMoreController@reportView');
+    Router::post('/reports/reasons', $C . 'ContentMoreController@reportReasons', ['csrf']);
     Router::post('/reports/handle', $C . 'ContentMoreController@reportHandle', ['csrf']);
     Router::post('/reports/act/{id}/{status}', $C . 'ContentMoreController@reportAct', ['csrf']);
 
@@ -87,7 +88,13 @@ Router::post('/tags/settings', $C . 'ContentMoreController@tagSettings', ['csrf'
     Router::get('/forbidden-words/toggle/{id}', $C . 'ForbiddenWordController@toggle');
     Router::get('/forbidden-words/delete/{id}', $C . 'ForbiddenWordController@delete');
 
-    /* 群聊管理 */
+    /* 聊天管理（三栏式工作台：私信 + 群消息统一审查） */
+    Router::get('/chat-manage', $C . 'ChatManageController@index');
+    Router::post('/chat-manage/delete-message', $C . 'ChatManageController@deleteMessage', ['csrf']);
+    Router::post('/chat-manage/delete-thread', $C . 'ChatManageController@deleteThread', ['csrf']);
+    Router::post('/chat-manage/delete-group-message', $C . 'ChatManageController@deleteGroupMessage', ['csrf']);
+
+    /* 群聊管理（保留原入口，设置项仍在此处） */
     Router::get('/chat-groups', $C . 'ChatGroupController@index');
     Router::get('/chat-groups/delete/{id}', $C . 'ChatGroupController@delete');
     Router::post('/chat-groups/settings', $C . 'ChatGroupController@saveSettings', ['csrf']);
@@ -103,22 +110,97 @@ Router::post('/tags/settings', $C . 'ContentMoreController@tagSettings', ['csrf'
     Router::post('/blog/settings', $C . 'BlogController@settings', ['csrf']);
 
     Router::get('/friend-links', $C . 'FriendLinkController@index');
+    Router::get('/friend-links/edit/{id}', $C . 'FriendLinkController@edit');
     Router::post('/friend-links/save', $C . 'FriendLinkController@save', ['csrf']);
     Router::post('/friend-links/delete/{id}', $C . 'FriendLinkController@delete', ['csrf']);
+    Router::post('/friend-links/apply/{id}/approve', $C . 'FriendLinkController@approveApply', ['csrf']);
+    Router::post('/friend-links/apply/{id}/reject', $C . 'FriendLinkController@rejectApply', ['csrf']);
+
+    /* ---------- 用户排行榜 ---------- */
+    Router::get('/leaderboard', $C . 'LeaderboardController@index');
+    Router::post('/leaderboard/save', $C . 'LeaderboardController@save', ['csrf']);
 
     Router::get('/wiki', $C . 'WikiAdminController@index');
     Router::post('/wiki/save', $C . 'WikiAdminController@save', ['csrf']);
     Router::post('/wiki/delete/{id}', $C . 'WikiAdminController@delete', ['csrf']);
 
     Router::get('/circles', $C . 'CircleController@index');
+    Router::get('/circles/detail/{id}', $C . 'CircleController@detail');
+    // 圈子管理中心：成员 / 帖子 / 回复 / 入圈申请
+    Router::get('/circles/members/{id}', $C . 'CircleManageController@members');
+    Router::post('/circles/member-add/{id}', $C . 'CircleManageController@memberAdd', ['csrf']);
+    Router::post('/circles/members-bulk/{id}', $C . 'CircleManageController@membersBulk', ['csrf']);
+    Router::get('/circles/threads/{id}', $C . 'CircleManageController@threads');
+    Router::post('/circles/threads-bulk/{id}', $C . 'CircleManageController@threadsBulk', ['csrf']);
+    Router::get('/circles/replies/{id}', $C . 'CircleManageController@replies');
+    Router::post('/circles/reply/{pid}/{act}', $C . 'CircleManageController@replyAct', ['csrf']);
+    Router::post('/circles/replies-bulk/{id}', $C . 'CircleManageController@repliesBulk', ['csrf']);
+    Router::get('/circles/requests/{id}', $C . 'CircleManageController@requests');
+    Router::post('/circles/requests-bulk/{id}', $C . 'CircleManageController@requestsBulk', ['csrf']);
     Router::post('/circles/save', $C . 'CircleController@save', ['csrf']);
     Router::post('/circles/delete/{id}', $C . 'CircleController@delete', ['csrf']);
     Router::post('/circles/settings', $C . 'CircleController@settings', ['csrf']);
     Router::post('/circles/approve/{id}', $C . 'CircleController@approve', ['csrf']);
+    Router::post('/circles/reject/{id}', $C . 'CircleController@reject', ['csrf']);
+    Router::post('/circles/recommend/{id}', $C . 'CircleController@recommend', ['csrf']);
+    Router::post('/circles/notify/{id}', $C . 'CircleController@notify', ['csrf']);
+    Router::post('/circles/toggle/{id}', $C . 'CircleController@toggle', ['csrf']);
+    Router::post('/circles/bulk', $C . 'CircleController@bulk', ['csrf']);
+    Router::post('/circles/request/{rid}/{act}', $C . 'CircleController@requestAct', ['csrf']);
+    Router::post('/circles/member/{cid}/{uid}', $C . 'CircleController@memberRemove', ['csrf']);
+    Router::post('/circles/member-role/{cid}/{uid}/{role}', $C . 'CircleController@memberRole', ['csrf']);
+    Router::post('/circles/transfer/{cid}/{uid}', $C . 'CircleController@transferOwner', ['csrf']);
+    Router::post('/circles/thread/{tid}/{act}', $C . 'CircleController@threadAct', ['csrf']);
+    Router::get('/shop-dashboard', $C . 'ShopController@dashboard');
+    Router::get('/shop-settings', $C . 'ShopController@settingsPage');
     Router::get('/shops', $C . 'ShopController@index');
+    Router::get('/shops/form', $C . 'ShopController@itemForm');
+    Router::get('/shops/edit/{id}', $C . 'ShopController@itemForm');
     Router::post('/shops/save', $C . 'ShopController@save', ['csrf']);
     Router::post('/shops/delete/{id}', $C . 'ShopController@delete', ['csrf']);
+    Router::post('/shops/audit/{id}/{status}', $C . 'ShopController@audit', ['csrf']);
+    Router::post('/shops/toggle/{id}', $C . 'ShopController@toggle', ['csrf']);
     Router::post('/shops/settings', $C . 'ShopController@settings', ['csrf']);
+    Router::post('/shops/sku/save', $C . 'ShopController@skuSave', ['csrf']);
+    Router::post('/shops/sku/delete/{id}', $C . 'ShopController@skuDelete', ['csrf']);
+    Router::get('/shop-categories', $C . 'ShopController@categories');
+    Router::post('/shop-categories/save', $C . 'ShopController@categorySave', ['csrf']);
+    Router::post('/shop-categories/delete/{id}', $C . 'ShopController@categoryDelete', ['csrf']);
+    Router::get('/shop-orders', $C . 'ShopOrderController@index');
+    Router::get('/shop-orders/export', $C . 'ShopOrderController@export');
+    Router::get('/shop-orders/view/{id}', $C . 'ShopOrderController@view');
+    Router::get('/shop-orders/print/{id}', $C . 'ShopOrderController@printOrder');
+    Router::get('/shop-orders/logistics/{id}', $C . 'ShopOrderController@logistics');
+    Router::post('/shop-orders/ship/{id}', $C . 'ShopOrderController@ship', ['csrf']);
+    Router::post('/shop-orders/cancel/{id}', $C . 'ShopOrderController@cancel', ['csrf']);
+    Router::post('/shop-orders/complete/{id}', $C . 'ShopOrderController@complete', ['csrf']);
+    Router::get('/shop-refunds', $C . 'ShopOrderController@refunds');
+    Router::post('/shop-refunds/handle/{id}/{act}', $C . 'ShopOrderController@refundHandle', ['csrf']);
+    Router::get('/shop-complaints', $C . 'ShopController@complaints');
+    Router::get('/shop-complaints/view/{id}', $C . 'ShopController@complaintView');
+    Router::post('/shop-complaints/handle/{id}', $C . 'ShopController@complaintHandle', ['csrf']);
+    Router::post('/shop-complaints/punish/{id}/{act}', $C . 'ShopController@complaintPunish', ['csrf']);
+    Router::get('/shop-im', $C . 'ShopImController@index');
+    Router::get('/shop-im/view/{id}', $C . 'ShopImController@view');
+    Router::post('/shop-im/send', $C . 'ShopImController@send', ['csrf']);
+    Router::get('/shop-im/poll', $C . 'ShopImController@poll');
+    Router::get('/shop-coupons', $C . 'ShopController@coupons');
+    Router::post('/shop-coupons/save', $C . 'ShopController@couponSave', ['csrf']);
+    Router::post('/shop-coupons/delete/{id}', $C . 'ShopController@couponDelete', ['csrf']);
+    Router::get('/shop-coupons/claims', $C . 'ShopController@couponClaims');
+    Router::post('/shop-coupons/grant', $C . 'ShopController@couponGrant', ['csrf']);
+    Router::post('/shop-coupons/claims/delete/{id}', $C . 'ShopController@couponClaimDelete', ['csrf']);
+    Router::get('/shop-reviews', $C . 'ShopController@reviews');
+    Router::post('/shop-reviews/status/{id}/{status}', $C . 'ShopController@reviewStatus', ['csrf']);
+    Router::post('/shop-reviews/delete/{id}', $C . 'ShopController@reviewDelete', ['csrf']);
+    Router::get('/shop-merchants', $C . 'ShopController@merchants');
+    Router::post('/shop-merchants/audit/{id}/{status}', $C . 'ShopController@merchantAudit', ['csrf']);
+    Router::post('/shop-merchants/save/{id}', $C . 'ShopController@merchantSave', ['csrf']);
+    Router::get('/shop-withdraws', $C . 'ShopController@withdraws');
+    Router::post('/shop-withdraws/handle/{id}/{act}', $C . 'ShopController@withdrawHandle', ['csrf']);
+    Router::get('/shop-templates', $C . 'ShopController@templates');
+    Router::post('/shop-templates/save', $C . 'ShopController@templateSave', ['csrf']);
+    Router::post('/shop-templates/delete/{id}', $C . 'ShopController@templateDelete', ['csrf']);
 
     /* ---------- 小黑屋 ---------- */
     Router::get('/bans', $C . 'BanController@index');

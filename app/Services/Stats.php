@@ -22,7 +22,12 @@ class Stats
                 'today_threads' => (int)Database::value('SELECT COUNT(*) FROM ' . Database::table('threads') . ' WHERE DATE(created_at) = CURDATE() AND status = 1', [], 0),
                 'today_posts' => (int)Database::value('SELECT COUNT(*) FROM ' . Database::table('posts') . ' p JOIN ' . Database::table('threads') . ' t ON t.id = p.thread_id WHERE DATE(p.created_at) = CURDATE() AND p.status = 1 AND p.is_first = 0 AND t.status = 1', [], 0),
                 'today_users' => (int)Database::value('SELECT COUNT(*) FROM ' . Database::table('users') . ' WHERE DATE(created_at) = CURDATE()', [], 0),
-                'forums' => (int)Database::value('SELECT COUNT(*) FROM ' . Database::table('forums') . ' WHERE type = 2', [], 0),
+                'forums' => (int)Database::value(
+                    'SELECT COUNT(*) FROM ' . Database::table('forums') . ' WHERE type = 2 AND slug NOT LIKE ?'
+                    . ' AND id NOT IN (SELECT forum_id FROM ' . Database::table('circles') . ' WHERE forum_id > 0)',
+                    ['circle-%'],
+                    0
+                ),
                 'attachments' => (int)Database::value('SELECT COUNT(*) FROM ' . Database::table('attachments'), [], 0),
             ];
         });

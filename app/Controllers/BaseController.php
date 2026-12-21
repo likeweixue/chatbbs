@@ -20,6 +20,9 @@ abstract class BaseController
     protected function render(string $view, array $data = [], ?string $layout = 'layouts/main'): string
     {
         $data = array_merge($this->globalData(), $data);
+        // 局部模板（View::partial）不会继承控制器的渲染数据，
+        // 统一把当前登录用户放进 View 共享变量，列表页 / 帖子楼层等片段才能拿到 current_user。
+        View::share('current_user', $data['current_user'] ?? null);
         // 兼容控制器在 $data['layout'] 中指定布局的写法（登录 / 注册页使用独立的认证布局）
         if (array_key_exists('layout', $data)) {
             $layout = $data['layout'];
@@ -58,8 +61,10 @@ abstract class BaseController
             'unread_notifications' => $user ? \App\Models\Notification::unreadCount((int)$user['id']) : 0,
             // 顶栏「聊天」角标 = 单聊未读 + 群聊未读
             'unread_messages' => $user ? (\App\Models\Message::unreadTotal((int)$user['id']) + self::chatUnread((int)$user['id'])) : 0,
+            'unread_shop_messages' => $user ? \App\Models\ShopIm::unreadTotal((int)$user['id']) : 0,
             'current_page_title' => self::currentPageTitle($menus),
             'menus' => $menus,
+            'admin_menu' => self::adminMenu(),
             'is_home_page' => self::isHomePage(),
             'sidebar_enable' => 1,
             'sidebar_side' => Settings::get('sidebar_side', 'right'),
@@ -227,6 +232,11 @@ abstract class BaseController
         // 说说功能关闭时同样隐藏入口。
         $rows = array_values(array_filter($rows, static function ($m): bool {
             $u = (string)($m['url'] ?? '');
+            // 后台入口不进入顶部主导航（头像下拉里已有独立入口），
+            // 因此这里统一剔除，所有主题的导航都会自动生效。
+            if (self::isAdminMenuUrl($u)) {
+                return false;
+            }
             if (preg_match('#(^|/)recommend($|[/?])#i', $u) || str_contains($u, 'r=recommend')) {
                 return false;
             }
@@ -263,7 +273,55 @@ abstract class BaseController
             return $out;
         };
         $menus = $build(0);
+        // 排行榜是系统入口：老站点菜单表里没有时也保证有导航，关闭榜单则自动隐藏
+        if ((int)\App\Core\Settings::get('leaderboard_enable', 1) === 1) {
+            $exists = false;
+            foreach ($rows as $r) {
+                $u = (string)($r['url'] ?? '');
+                if (preg_match('#(^|/)(rank|leaderboard)($|[/?])#i', $u)
+                    || str_contains($u, 'r=rank') || str_contains($u, 'r=leaderboard')) {
+                    $exists = true;
+                    break;
+                }
+            }
+            if (!$exists) {
+                $menus[] = [
+                    'id' => -9, 'title' => '排行榜', 'url' => '/rank', 'icon' => 'star',
+                    'target' => '_self', 'parent_id' => 0, 'visible' => 1, 'sort_order' => 15,
+                    'children' => [],
+                ];
+            }
+        }
         return $menus;
+    }
+
+    /**
+     * 判断菜单地址是否指向管理后台（/admin、?r=admin 等）
+     */
+    protected static function isAdminMenuUrl(string $url): bool
+    {
+        return is_admin_menu_url($url);
+    }
+
+    /**
+     * 后台入口（固定项，不依赖「菜单管理」数据）
+     *
+     * 只要当前用户是管理员就恒定返回，管理员在菜单管理里删掉 /admin 菜单项、
+     * 或把菜单表清空，头像下拉里的入口都不会消失。
+     * 该入口只在头像下拉显示，不进入顶部主导航。
+     */
+    protected static function adminMenu(): ?array
+    {
+        if (!is_admin()) {
+            return null;
+        }
+        return [
+            'id' => 0,
+            'title' => '管理后台',
+            'url' => 'admin',
+            'target' => '_blank',
+            'icon' => 'lock',
+        ];
     }
 
     /**

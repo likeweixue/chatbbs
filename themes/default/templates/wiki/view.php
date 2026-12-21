@@ -13,4 +13,4 @@
     </div>
   </div>
 </div>
-<div class="cb-card"><div class="cb-card__body cb-content-html"><?= $page['content_html'] ?></div></div>
+<div class="cb-card"><div class="cb-card__body cb-content-html"><?= emoji_in_content($page['content_html']) ?></div></div>

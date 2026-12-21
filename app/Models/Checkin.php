@@ -56,7 +56,7 @@ class Checkin
         Database::query('UPDATE ' . Database::table('users') . ' SET checkin_days = checkin_days + 1, checkin_continue = ? WHERE id = ?', [$continue, $userId]);
         Currency::change($userId, $reward, 'checkin', '签到奖励（连续 ' . $continue . ' 天）');
 
-        Notification::send($userId, 'checkin', '签到成功', '获得 ' . $reward . ' ' . currency_name() . '，已连续签到 ' . $continue . ' 天', url('checkin'));
+        // 签到结果在页面上即时反馈，不再写通知中心（避免每天一条噪音）
 
         return ['ok' => true, 'msg' => '签到成功，获得 ' . $reward . ' ' . currency_name(), 'reward' => $reward, 'continue' => $continue];
     }

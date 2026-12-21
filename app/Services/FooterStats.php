@@ -12,30 +12,10 @@ use App\Core\Settings;
  */
 class FooterStats
 {
-    /** 是否显示友链面板（后台开关 + 存在配置） */
+    /** 友情链接面板数据（已通过审核的友链） */
     public static function links(): array
     {
-        $raw = (string)Settings::get('friend_links', '');
-        $out = [];
-        foreach (preg_split('/\r\n|\r|\n/', $raw) ?: [] as $line) {
-            $line = trim($line);
-            if ($line === '') {
-                continue;
-            }
-            $parts = preg_split('/\s*\|\s*/', $line);
-            $name = trim((string)($parts[0] ?? ''));
-            $url = trim((string)($parts[1] ?? ''));
-            $desc = trim((string)($parts[2] ?? ''));
-            $icon = trim((string)($parts[3] ?? ''));
-            if ($url === '') {
-                continue;
-            }
-            if (!preg_match('#^https?://#i', $url)) {
-                $url = 'https://' . $url;
-            }
-            $out[] = ['name' => $name !== '' ? $name : $url, 'url' => $url, 'desc' => $desc, 'icon' => $icon];
-        }
-        return $out;
+        return FriendLinks::links();
     }
 
     /** 论坛统计：帖子 / 会员 / 最新会员等 */

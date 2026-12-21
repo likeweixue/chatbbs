@@ -21,6 +21,10 @@ foreach (($tags ?? []) as $tg) {
     $tagOptions[] = ['name' => (string)$tg['name'], 'color' => (string)($tg['color'] ?? '#4D698E')];
 }
 $canCreateTag = (int)$allow_user_tag === 1 || is_admin();
+$adminOnlyTags = array_values(array_filter(array_map('strval', (array)($admin_only_tags ?? []))));
+// 帖子标记：按当前版块配置（问答类版块才启用），切换版块时由 JS 动态刷新
+$markCfg = $available_marks ?? ['enabled' => false, 'marks' => []];
+$curMarkId = (int)($thread['mark_id'] ?? 0);
 // 标题颜色：管理员可在标题输入框右侧圆形色块直接设置
 $titleColor = (string)($thread['title_color'] ?? '');
 $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52c41a';
@@ -80,6 +84,7 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
         <div class="cb-tag-picker" data-tag-picker
              data-options="<?= h(json_encode($tagOptions, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>"
              data-selected="<?= h(json_encode($tagValues, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>"
+             data-admin-only="<?= h(json_encode($adminOnlyTags, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) ?>"
              data-max="<?= (int)$max_tags ?>" data-allow="<?= $canCreateTag ? '1' : '0' ?>">
           <div class="cb-tag-picker__chips" data-tag-chips></div>
           <input class="cb-input" id="f-tag-input" type="text" autocomplete="off"
@@ -91,6 +96,22 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
         <?php endif; ?>
       </div>
 
+
+      <?php
+      // 帖子标记：按当前版块配置（问答类版块才启用），切换版块时由 JS 动态刷新
+      ?>
+      <div class="cb-form-item" id="f-mark-wrap"<?= !$markCfg['enabled'] ? ' style="display:none"' : '' ?>>
+        <label><?= L('帖子标记') ?></label>
+        <select class="cb-select" name="mark_id" id="f-mark" style="max-width:320px">
+          <option value="0"><?= L('无标记') ?></option>
+          <?php foreach (($markCfg['enabled'] ? $markCfg['marks'] : []) as $mk): ?>
+            <option value="<?= (int)$mk['id'] ?>" <?= $curMarkId === (int)$mk['id'] ? 'selected' : '' ?>>
+              <?= h($mk['name']) ?><?= trim((string)($mk['icon'] ?? '')) !== '' ? ' ' . h($mk['icon']) : '' ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+        <div class="cb-form-tip"><?= L('本板块允许的状态标记（如：已解决 / 待解决），前台标题旁会显示') ?></div>
+      </div>
 
       <div class="cb-form-item">
         <label class="cb-checkbox">
@@ -209,7 +230,11 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
           apply();
           btn.addEventListener('click', function () { advanced = !advanced; apply(); });
           window.addEventListener('load', function () {
-            if (advanced && !document.querySelector('#thread-editor .cb-editor')) {
+            // 编辑器把 .cb-editor 插在 #thread-editor 之前（兄弟节点，不是子节点），
+            // 所以不能写成 '#thread-editor .cb-editor'，否则永远匹配不到而误退回简洁模式。
+            var mounted = document.querySelector('.cb-editor')
+              || (document.getElementById('thread-editor') || {}).previousElementSibling;
+            if (advanced && !mounted) {
               advanced = false;
               apply();
             }
@@ -336,6 +361,25 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
   try { selected = JSON.parse(box.getAttribute('data-selected') || '[]') || []; } catch (e) { selected = []; }
   var max = parseInt(box.getAttribute('data-max') || '5', 10) || 5;
   var allow = box.getAttribute('data-allow') === '1';
+  // 管理员专属标签（普通用户不可选择、不可自建同名标签）
+  var adminOnly = {};
+  try {
+    (JSON.parse(box.getAttribute('data-admin-only') || '[]') || []).forEach(function (n) {
+      n = String(n || '').trim();
+      if (n) adminOnly[n.toLowerCase()] = n;
+    });
+  } catch (e) { adminOnly = {}; }
+  function isAdminOnly(name) {
+    return !!adminOnly[String(name || '').trim().replace(/^#+/, '').trim().toLowerCase()];
+  }
+  function flashTip(text) {
+    menu.innerHTML = '';
+    var tip = document.createElement('div');
+    tip.className = 'cb-tag-empty';
+    tip.textContent = text;
+    menu.appendChild(tip);
+    menu.classList.remove('hide');
+  }
 
   function find(name) {
     name = String(name || '').trim();
@@ -405,7 +449,7 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
       b.addEventListener('mousedown', function (e) { e.preventDefault(); add(o.name); });
       menu.appendChild(b);
     });
-    if (q && allow && !find(q)) {
+    if (q && allow && !find(q) && !isAdminOnly(q)) {
       var create = document.createElement('button');
       create.type = 'button';
       create.className = 'cb-tag-suggest cb-tag-suggest--create';
@@ -416,15 +460,22 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
     if (!menu.children.length) {
       var tip = document.createElement('div');
       tip.className = 'cb-tag-empty';
-      tip.textContent = q ? (allow ? '按回车创建这个标签' : '没有匹配的现有标签') : '输入标签名开始搜索';
+      tip.textContent = isAdminOnly(q)
+        ? '「' + input.value.trim().replace(/^#+/, '') + '」为管理员专属标签，不可使用或创建'
+        : (q ? (allow ? '按回车创建这个标签' : '没有匹配的现有标签') : '输入标签名开始搜索');
       menu.appendChild(tip);
     }
     menu.classList.remove('hide');
     positionMenu();
   }
   function add(name) {
-    name = String(name || '').trim().replace(/^#+/, '');
+    name = String(name || '').trim().replace(/^#+/, '').trim();
     if (!name) return;
+    if (isAdminOnly(name)) {
+      flashTip('「' + name + '」为管理员专属标签，不可使用或创建');
+      input.value = '';
+      return;
+    }
     if (selected.length >= max) { input.value = ''; menu.classList.add('hide'); return; }
     var found = find(name);
     if (!found && !allow) {
@@ -714,5 +765,45 @@ $titlePick = preg_match('/^#[0-9a-fA-F]{6}$/', $titleColor) ? $titleColor : '#52
     if (!sel.value) { e.preventDefault(); setOpen(true); trigger.focus(); }
   }, true);
   sync();
+})();
+</script>
+<script>
+/* 帖子标记：随所选版块动态加载（只有开启标记的问答类版块才显示） */
+(function () {
+  var forumSel = document.getElementById('f-forum');
+  var markWrap = document.getElementById('f-mark-wrap');
+  var markSel = document.getElementById('f-mark');
+  if (!forumSel || !markWrap || !markSel) return;
+  var currentMark = '<?= (int)$curMarkId ?>';
+  var seq = 0;
+  function apply(res) {
+    var enabled = !!(res && res.enabled);
+    var marks = (res && res.data && res.data.marks) || [];
+    markWrap.style.display = (enabled && marks.length) ? '' : 'none';
+    // 保留当前已选标记（若仍可用），否则回退"无标记"
+    var keep = '';
+    marks.forEach(function (m) { if (String(m.id) === currentMark) { keep = currentMark; } });
+    var html = '<option value="0"><?= L('无标记') ?></option>';
+    marks.forEach(function (m) {
+      var icon = m.icon ? ' ' + m.icon.replace(/</g, '&lt;') : '';
+      html += '<option value="' + m.id + '"' + (String(m.id) === keep ? ' selected' : '') + '>'
+        + m.name.replace(/</g, '&lt;') + icon + '</option>';
+    });
+    markSel.innerHTML = html;
+    markSel.value = keep || '0';
+    currentMark = markSel.value;
+  }
+  function load(forumId) {
+    if (!forumId || !window.CB_API_BASE) { apply({ enabled: false }); return; }
+    var my = ++seq;
+    var url = window.CB_API_BASE + 'api/forum-marks' + (window.CB_API_BASE.indexOf('?') >= 0 ? '&' : '?') + 'forum_id=' + encodeURIComponent(forumId);
+    fetch(url, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (r) { return r.json(); })
+      .then(function (res) { if (my === seq) { apply(res); } })
+      .catch(function () { if (my === seq) { apply({ enabled: false }); } });
+  }
+  forumSel.addEventListener('change', function () { load(forumSel.value); });
+  // 首屏：按当前选中版块校准一次（服务端已渲染初值，这里兜底切换场景）
+  if (forumSel.value) { load(forumSel.value); }
 })();
 </script>

@@ -180,6 +180,9 @@ class SystemController extends BaseAdmin
                 ['name' => 'uid', 'label' => '管理员ID', 'value' => $filters['uid']],
             ],
         ]);
+        // 旧日志里存的是「用户 1 <-> 用户 2」这种裸 ID，回看时完全不知道是谁。
+        // 这里把本页出现的裸 ID 批量查出来，渲染成 头像 + 昵称 的可读形式。
+        $targetUsers = self::collectUserIds(array_column($p['items'], 'target'));
         $html .= AdminUI::table([
             'primary' => 'id',
             'rows' => $p['items'],
@@ -187,7 +190,7 @@ class SystemController extends BaseAdmin
                 ['key' => 'id', 'label' => 'ID', 'width' => '70px'],
                 ['key' => 'username', 'label' => '管理员', 'width' => '130px'],
                 ['key' => 'action', 'label' => '操作', 'width' => '200px'],
-                ['key' => 'target', 'label' => '对象', 'render' => fn($r) => h(str_cut((string)$r['target'], 50))],
+                ['key' => 'target', 'label' => '对象', 'render' => fn($r) => self::renderTarget((string)$r['target'], $targetUsers)],
                 ['key' => 'ip', 'label' => 'IP', 'width' => '130px'],
                 ['key' => 'created_at', 'label' => '时间', 'width' => '140px', 'render' => fn($r) => format_date($r['created_at'])],
             ],
@@ -204,6 +207,98 @@ class SystemController extends BaseAdmin
         Database::query('DELETE FROM ' . Database::table('admin_logs'));
         $this->log('清空操作日志');
         $this->back('操作日志已清空');
+    }
+
+    /**
+     * 从一批日志 target 文本里提取用户 ID，批量查出用户资料。
+     *
+     * 老日志写的是「用户 1 <-> 2」——后半段连「用户」两个字都省了，
+     * 光看 ID 根本认不出人；一次性把本页涉及的用户查出来，避免逐行查询。
+     *
+     * @param array<int, string> $targets
+     * @return array<int, array> id => user row
+     */
+    private static function collectUserIds(array $targets): array
+    {
+        $ids = [];
+        foreach ($targets as $t) {
+            foreach (self::USER_ID_RE as $re) {
+                if (preg_match_all($re, (string)$t, $m)) {
+                    foreach ($m[1] as $id) {
+                        $id = (int)$id;
+                        if ($id > 0) {
+                            $ids[$id] = $id;
+                        }
+                    }
+                }
+            }
+        }
+        if (!$ids) {
+            return [];
+        }
+        $rows = Database::fetchAll(
+            'SELECT id, username, nickname, avatar FROM ' . Database::table('users')
+            . ' WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')',
+            array_values($ids)
+        );
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int)$r['id']] = $r;
+        }
+        return $out;
+    }
+
+    /**
+     * 日志「对象」列里可能出现的用户 ID 写法：
+     * 用户 1 / 用户ID:1 / 用户 ID：1 / 以及「用户 1 <-> 2」后半段的裸 ID
+     */
+    private const USER_ID_RE = [
+        '/用户\s*(?:ID\s*[:：]\s*)?(\d+)/u',
+        '/<\s*->\s*(\d+)/u',
+    ];
+
+    /**
+     * 渲染日志的「对象」列：把裸用户 ID 换成 头像 + 昵称(@用户名) 的胶囊标签。
+     *
+     * 新日志写入时已经存了可读名字，这里主要兜住历史数据。
+     */
+    private static function renderTarget(string $target, array $users): string
+    {
+        if ($target === '') {
+            return '<span class="text-muted">-</span>';
+        }
+        $buildChip = static function (int $id) use ($users): string {
+            $u = $users[$id] ?? null;
+            if (!$u) {
+                return '<span class="adm-log-user adm-log-user--gone" title="用户不存在或已删除">已删除用户#' . $id . '</span>';
+            }
+            $username = (string)($u['username'] ?? '');
+            $nickname = trim((string)($u['nickname'] ?? ''));
+            $name = $nickname !== '' ? $nickname : $username;
+            if ($name === '') {
+                $name = '用户#' . $id;
+            }
+            $tip = h($username !== '' ? $name . '（@' . $username . '）' : $name);
+            return '<span class="adm-log-user" title="' . $tip . '">'
+                . '<img class="adm-log-user__avatar" src="' . h(avatar_url($u)) . '" alt="" loading="lazy">'
+                . '<span class="adm-log-user__name">' . h($name) . '</span>'
+                . '</span>';
+        };
+
+        $out = (string)$target;
+        // 「用户 1」整段（含前缀）替换成胶囊
+        $out = preg_replace_callback(
+            '/用户\s*(?:ID\s*[:：]\s*)?(\d+)/u',
+            static fn(array $m): string => $buildChip((int)$m[1]),
+            $out
+        ) ?? $out;
+        // 「<-> 2」里的裸 ID 也补上（前半段已替换过，不会重复命中）
+        $out = preg_replace_callback(
+            '/(<\s*->\s*)(\d+)/u',
+            static fn(array $m): string => $m[1] . $buildChip((int)$m[2]),
+            $out
+        ) ?? $out;
+        return $out;
     }
 
     /* ================== 数据备份 ================== */

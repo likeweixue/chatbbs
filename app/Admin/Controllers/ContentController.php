@@ -6,6 +6,7 @@ namespace App\Admin\Controllers;
 
 use App\Admin\AdminUI;
 use App\Admin\BaseAdmin;
+use App\Core\Auth;
 use App\Core\Cache;
 use App\Core\Database;
 use App\Core\Request;
@@ -13,6 +14,7 @@ use App\Core\Security;
 use App\Core\Settings;
 use App\Models\Forum;
 use App\Models\Post;
+use App\Models\Notification;
 use App\Models\Thread;
 use App\Models\User;
 use App\Services\Spotlight;
@@ -30,6 +32,14 @@ class ContentController extends BaseAdmin
         $list = Database::fetchAll(
             'SELECT * FROM ' . Database::table('forums') . ' ORDER BY sort_order ASC, id ASC'
         );
+        // 圈子专用隐藏板块只在圈子管理中维护，不在「板块管理」里和普通板块混在一起
+        $circleForumIds = array_flip(array_map('intval', array_column(
+            Database::fetchAll('SELECT forum_id FROM ' . Database::table('circles') . ' WHERE forum_id > 0'),
+            'forum_id'
+        )));
+        $list = array_values(array_filter($list, static function (array $f) use ($circleForumIds): bool {
+            return !Forum::isCircleForum($f) && !isset($circleForumIds[(int)$f['id']]);
+        }));
         // 按父子层级展开为深度优先列表，后台表格用缩进 / 树线显示
         $childrenOf = [];
         foreach ($list as $f) {
@@ -290,6 +300,11 @@ class ContentController extends BaseAdmin
         foreach (User::groups() as $g) {
             $groupOpts[(int)$g['id']] = (string)$g['name'];
         }
+        // 帖子标记选项：问答类版块才启用，勾选哪些标记就只让用户选这些
+        $markOpts = [];
+        foreach (\App\Models\Thread::marks() as $mk) {
+            $markOpts[(int)$mk['id']] = (string)$mk['name'];
+        }
         $copyOpts = [0 => '不复制（使用下面填写的内容）'];
         foreach (Forum::options(false) as $fid => $fname) {
             if ((int)$fid === $id) {
@@ -330,10 +345,14 @@ class ContentController extends BaseAdmin
                     ['name' => 'private_replies', 'label' => '回复仅楼主可见'],
                     ['name' => 'force_anonymous', 'label' => '全板块匿名'],
                 ], 'tip' => '回复仅楼主可见：普通用户看不到回复，仅楼主、版主与管理员可见。全板块匿名：主题与回复都不显示作者身份，仅管理员可见真实信息。'],
+                ['name' => 'thread_mark_enable', 'label' => '发帖标记', 'type' => 'switch',
+                    'tip' => '开启后，用户在本板块发帖时可选择状态标记（如问答板块的"已解决/待解决"）。关闭则发帖页不显示标记选择。'],
+                ['name' => 'thread_mark_ids', 'label' => '可用状态标记', 'type' => 'checkboxes', 'options' => $markOpts,
+                    'tip' => '勾选本板块允许使用的标记；全不选表示允许全部标记。需先在「内容管理 → 帖子标记」创建标记。'],
                 ['name' => 'need_level', 'label' => '发帖等级要求', 'type' => 'number', 'tip' => '0 表示不限制'],
                 ['name' => 'need_money', 'label' => '发帖货币要求', 'type' => 'number', 'step' => '0.01'],
-                ['name' => 'view_groups', 'label' => '可访问用户组', 'type' => 'checkboxes', 'options' => $groupOpts, 'tip' => '全部不勾选表示不限制'],
-                ['name' => 'post_groups', 'label' => '可发帖用户组', 'type' => 'checkboxes', 'options' => $groupOpts],
+                ['name' => 'view_groups', 'label' => '可访问用户组', 'type' => 'checkboxes', 'options' => $groupOpts, 'tip' => '勾选允许访问的用户组；全部不勾选表示不限制。'],
+                ['name' => 'post_groups', 'label' => '可发帖用户组', 'type' => 'checkboxes', 'options' => $groupOpts, 'tip' => '勾选允许发帖的用户组；全部不勾选表示不限制。'],
                 ['name' => 'moderators', 'label' => '版主', 'tip' => '多个用户名用英文逗号分隔'],
                 ['name' => 'sort_order', 'label' => '排序值', 'type' => 'number', 'tip' => '越小越靠前'],
             ],
@@ -405,6 +424,8 @@ class ContentController extends BaseAdmin
             'allow_anonymous' => Request::bool('allow_anonymous') ? 1 : 0,
             'private_replies' => Request::bool('private_replies') ? 1 : 0,
             'force_anonymous' => Request::bool('force_anonymous') ? 1 : 0,
+            'thread_mark_enable' => Request::bool('thread_mark_enable') ? 1 : 0,
+            'thread_mark_ids' => implode(',', array_map('intval', (array)Request::post('thread_mark_ids', []))),
             'forum_columns' => $forumColumns,
             'allow_attachment' => Request::bool('allow_attachment') ? 1 : 0,
             'need_level' => Request::int('need_level'),
@@ -571,6 +592,9 @@ class ContentController extends BaseAdmin
 
         $forumOpts = [];
         foreach (Forum::all() as $fo) {
+            if (Forum::isCircleForum($fo)) {
+                continue;
+            }
             $forumOpts[(int)$fo['id']] = (string)$fo['name'];
         }
         $marks = [];
@@ -599,7 +623,7 @@ class ContentController extends BaseAdmin
                 ['label' => '全局置顶', 'value' => 'top'],
                 ['label' => '取消置顶', 'value' => 'untop'],
                 ['label' => '移入回收站', 'value' => 'trash', 'class' => 'warn'],
-                ['label' => '彻底删除', 'value' => 'delete', 'class' => 'danger', 'confirm' => '确定彻底删除选中主题？不可恢复！'],
+                ['label' => '彻底删除', 'value' => 'delete', 'class' => 'danger', 'confirm' => '确定永久删除选中的主题及其全部回复？仅对回收站内的主题生效，不可恢复！'],
             ],
             'columns' => [
                 ['key' => 'id', 'label' => 'ID', 'width' => '60px'],
@@ -638,7 +662,11 @@ class ContentController extends BaseAdmin
             ],
             'actions' => [
                 ['label' => '编辑', 'url' => admin_url('threads/edit/{id}')],
-                ['label' => '删除', 'url' => admin_url('threads/act/{id}/trash'), 'type' => 'post', 'class' => 'danger', 'confirm' => '确定移入回收站？'],
+                // 「彻底删除」只在回收站状态下出现：普通状态只能移入回收站
+                ['label' => '移入回收站', 'url' => admin_url('threads/act/{id}/trash'), 'type' => 'post', 'class' => 'danger',
+                 'confirm' => '确定移入回收站？可在回收站恢复。', 'show' => fn($r) => (int)$r['status'] !== 2],
+                ['label' => '彻底删除', 'url' => admin_url('threads/act/{id}/delete'), 'type' => 'post', 'class' => 'danger',
+                 'confirm' => '确定彻底删除该主题？将连同全部回复物理删除，不可恢复！', 'show' => fn($r) => (int)$r['status'] === 2],
             ],
         ]);
         $html .= '<div class="adm-pager">' . $p['pager'] . '</div>';
@@ -659,7 +687,12 @@ class ContentController extends BaseAdmin
         );
         $forumOpts = [];
         foreach (Forum::all() as $fo) {
-            $forumOpts[(int)$fo['id']] = (string)$fo['name'];
+            $isCircle = Forum::isCircleForum($fo);
+            // 圈子板块保持原归属可回显，但不再提供把普通主题移入圈子的入口
+            if ($isCircle && (int)$fo['id'] !== (int)$thread['forum_id']) {
+                continue;
+            }
+            $forumOpts[(int)$fo['id']] = ($isCircle ? '【圈子】' : '') . (string)$fo['name'];
         }
         $markOpts = [0 => '（无）'];
         foreach (Thread::marks() as $m) {
@@ -748,6 +781,49 @@ class ContentController extends BaseAdmin
         $this->back('主题已保存');
     }
 
+    /**
+     * 主题审核 / 下架 / 删除结果通知作者
+     *
+     * 只在「状态真的变化」时发，避免重复点击产生重复通知。
+     */
+    private function notifyThreadAction(array $thread, string $act): void
+    {
+        $authorId = (int)($thread['user_id'] ?? 0);
+        $adminId = (int)(Auth::id() ?? 0);
+        if ($authorId <= 0 || $authorId === $adminId) {
+            return;
+        }
+        $title = mb_substr((string)($thread['title'] ?? ''), 0, 50);
+        $link = url('thread/' . (int)$thread['id']);
+        $oldStatus = (int)($thread['status'] ?? 1);
+        switch ($act) {
+            case 'approve':
+                if ($oldStatus === 1) {
+                    return;
+                }
+                Notification::safe($authorId, 'audit', '你的帖子已通过审核', '「' . $title . '」已正常显示', $link, $adminId);
+                return;
+            case 'trash':
+                if ($oldStatus === 2) {
+                    return;
+                }
+                Notification::safe($authorId, 'audit', '你的帖子已被移入回收站', '「' . $title . '」被管理员移入回收站，可在回收站自助恢复', url('trash'), $adminId);
+                return;
+            case 'restore':
+                if ($oldStatus === 1) {
+                    return;
+                }
+                Notification::safe($authorId, 'audit', '你的帖子已恢复显示', '「' . $title . '」已恢复显示', $link, $adminId);
+                return;
+            case 'delete':
+                Notification::safe($authorId, 'audit', '你的帖子已被删除', '「' . $title . '」被管理员删除，你的积分与等级不受影响', url('forums'), $adminId);
+                return;
+            case 'essence':
+                Notification::safe($authorId, 'audit', '你的帖子被设为精华', '「' . $title . '」被管理员设为精华', $link, $adminId);
+                return;
+        }
+    }
+
     public function threadAct(int $id, string $act): void
     {
         $thread = Thread::find($id);
@@ -777,12 +853,16 @@ class ContentController extends BaseAdmin
                 Thread::update($id, ['is_closed' => 0]);
                 break;
             case 'trash':
-                Thread::softDelete($id);
+                Thread::softDelete($id, (int)(Auth::id() ?? 0));
                 break;
             case 'restore':
-                Thread::update($id, ['status' => 1]);
+                Thread::restore($id);
                 break;
             case 'delete':
+                // 彻底删除只允许对回收站里的主题操作（先移入回收站，再彻底删除）
+                if ((int)$thread['status'] !== 2) {
+                    $this->back('请先把主题移入回收站，再从回收站彻底删除', 'error');
+                }
                 Database::delete('posts', 'thread_id = ?', ['t' => $id]);
                 Thread::delete($id);
                 break;
@@ -790,6 +870,7 @@ class ContentController extends BaseAdmin
                 $this->back('未知操作', 'error');
         }
         Forum::syncStats((int)$thread['forum_id']);
+        $this->notifyThreadAction($thread, $act);
         $this->log('主题操作：' . $act, 'ID:' . $id);
         $this->back('操作成功');
     }
@@ -802,6 +883,7 @@ class ContentController extends BaseAdmin
             $this->back('请先选择主题', 'error');
         }
         foreach ($ids as $id) {
+            $before = Thread::find($id);
             switch ($act) {
                 case 'approve':
                     Thread::update($id, ['status' => 1]);
@@ -819,12 +901,19 @@ class ContentController extends BaseAdmin
                     Thread::setTop($id, 0, 0);
                     break;
                 case 'trash':
-                    Thread::softDelete($id);
+                    Thread::softDelete($id, (int)(Auth::id() ?? 0));
                     break;
                 case 'delete':
+                    // 彻底删除只允许对回收站里的主题操作，非回收站状态直接跳过
+                    if (!$before || (int)$before['status'] !== 2) {
+                        continue 2;
+                    }
                     Database::delete('posts', 'thread_id = ?', ['t' => $id]);
                     Thread::delete($id);
                     break;
+            }
+            if ($before) {
+                $this->notifyThreadAction($before, $act);
             }
         }
         $this->log('主题批量操作', $act . ':' . implode(',', $ids));
@@ -883,7 +972,7 @@ class ContentController extends BaseAdmin
             'bulk' => [
                 ['label' => '隐藏', 'value' => 'hide', 'class' => 'warn'],
                 ['label' => '恢复', 'value' => 'show'],
-                ['label' => '彻底删除', 'value' => 'delete', 'class' => 'danger', 'confirm' => '确定彻底删除选中回复？'],
+                ['label' => '移入回收站', 'value' => 'delete', 'class' => 'danger', 'confirm' => '确定将选中回复移入回收站？可在「回收站」中恢复，彻底删除只在回收站操作。'],
             ],
             'columns' => [
                 ['key' => 'id', 'label' => 'ID', 'width' => '60px'],
@@ -898,7 +987,7 @@ class ContentController extends BaseAdmin
                 ['key' => 'created_at', 'label' => '时间', 'width' => '130px', 'render' => fn($r) => format_date($r['created_at'])],
             ],
             'actions' => [
-                ['label' => '删除', 'url' => admin_url('posts/delete/{id}'), 'type' => 'post', 'class' => 'danger', 'confirm' => '确定删除该回复？'],
+                ['label' => '删除', 'url' => admin_url('posts/delete/{id}'), 'type' => 'post', 'class' => 'danger', 'confirm' => '确定删除该回复？将移入回收站，可在回收站恢复。'],
             ],
         ]);
         $html .= '<div class="adm-pager">' . $p['pager'] . '</div>';
@@ -906,15 +995,40 @@ class ContentController extends BaseAdmin
         return $this->pageView('回复管理（共 ' . $p['total'] . ' 条）', 'posts', $html);
     }
 
+    /** 回复被删除 / 隐藏 / 恢复时通知作者 */
+    private function notifyPostAction(array $post, string $act): void
+    {
+        $authorId = (int)($post['user_id'] ?? 0);
+        $adminId = (int)(Auth::id() ?? 0);
+        if ($authorId <= 0 || $authorId === $adminId) {
+            return;
+        }
+        $snippet = mb_substr(strip_tags((string)($post['content_text'] ?? '')), 0, 50);
+        $link = url('thread/' . (int)$post['thread_id'] . '#post-' . (int)$post['id']);
+        if ($act === 'delete') {
+            Notification::safe($authorId, 'audit', '你的回复已被移入回收站', '「' . $snippet . '」被管理员移入回收站', url('thread/' . (int)$post['thread_id']), $adminId);
+        } elseif ($act === 'hide') {
+            Notification::safe($authorId, 'audit', '你的回复已被隐藏', '「' . $snippet . '」被管理员隐藏', $link, $adminId);
+        } elseif ($act === 'show') {
+            Notification::safe($authorId, 'audit', '你的回复已恢复显示', '「' . $snippet . '」已恢复显示', $link, $adminId);
+        }
+    }
+
+    /**
+     * 后台「回复管理」的删除：软删除进回收站
+     *
+     * 全站只有后台回收站的「彻底删除」才允许物理删除，这里必须保留数据。
+     */
     public function postDelete(int $id): void
     {
         $post = Post::find($id);
         if ($post) {
-            Post::delete($id);
+            Post::softDelete($id, (int)(Auth::id() ?? 0));
             Thread::syncReplies((int)$post['thread_id']);
-            $this->log('删除回复', 'ID:' . $id);
+            $this->notifyPostAction($post, 'delete');
+            $this->log('回复移入回收站', 'ID:' . $id);
         }
-        $this->back('回复已删除');
+        $this->back('回复已移入回收站');
     }
 
     public function postBulk(): void
@@ -924,15 +1038,22 @@ class ContentController extends BaseAdmin
         if (!$ids) {
             $this->back('请先选择回复', 'error');
         }
+        $adminId = (int)(Auth::id() ?? 0);
         foreach ($ids as $id) {
+            $post = Post::find($id);
             if ($act === 'delete') {
-                $post = Post::find($id);
-                Post::delete($id);
+                // 软删除进回收站（彻底删除只在回收站操作）
+                Post::softDelete($id, $adminId);
                 if ($post) {
                     Thread::syncReplies((int)$post['thread_id']);
                 }
-            } elseif ($act === 'hide' || $act === 'show') {
-                Database::update('posts', ['status' => $act === 'show' ? 1 : 0], 'id = ?', ['i' => $id]);
+            } elseif ($act === 'hide') {
+                Post::hide($id);
+            } elseif ($act === 'show') {
+                Post::restore($id);
+            }
+            if ($post && in_array($act, ['delete', 'hide', 'show'], true)) {
+                $this->notifyPostAction($post, $act);
             }
         }
         $this->log('回复批量操作', $act . ':' . implode(',', $ids));

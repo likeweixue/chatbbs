@@ -18,8 +18,8 @@ $favicon = (string)config('site_favicon', '');
 <title><?= h(($title ?? '') !== '' ? $title . ' - ' . $siteName : $siteName) ?></title>
 <meta name="theme-color" content="#4D698E">
 <link rel="icon" type="image/svg+xml" href="<?= h(($favicon !== '' ? $favicon : asset('images/logo.svg')) . '?v=' . CB_VERSION) ?>">
-<link rel="stylesheet" href="<?= h(theme_asset('css/style.css') . '?v=' . CB_VERSION) ?>">
-<link rel="stylesheet" href="<?= h(theme_asset('css/auth-flarum.css') . '?v=' . CB_VERSION) ?>">
+<link rel="stylesheet" href="<?= h(theme_asset_v('css/style.css')) ?>">
+<link rel="stylesheet" href="<?= h(theme_asset_v('css/auth-flarum.css')) ?>">
 <script>
   // 认证页也跟随用户保存的暗色偏好，避免先亮后暗闪烁
   (function () {
@@ -74,7 +74,7 @@ if (!preg_match('/^#[0-9a-fA-F]{6}$/', $flPrimary)) {
   </div>
 </div>
 
-<script src="<?= h(theme_asset('js/app.js') . '?v=' . CB_VERSION) ?>"></script>
+<script src="<?= h(theme_asset_v('js/app.js')) ?>"></script>
 <!-- 图标 sprite：按需输出本页用到的 symbol -->
 <?= cb_sprite() ?>
 </body>

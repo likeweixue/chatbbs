@@ -84,11 +84,42 @@ $medals = $medals ?? [];
         </button>
         <button class="cb-btn sm" data-action="block" data-user-id="<?= (int)$p['id'] ?>"
                 data-confirm="1" data-confirm-text="确定屏蔽该用户？"><?= L('屏蔽') ?></button>
+        <?php if (!$is_self && (int)($p['is_admin'] ?? 0) !== 1 && !in_array((int)($p['group_id'] ?? 0), [1, 2], true)): ?>
+          <button class="cb-btn sm" data-report data-report-type="user" data-report-id="<?= (int)$p['id'] ?>"
+                  data-report-title="<?= h((string)($p['nickname'] ?: $p['username'])) ?>"><?= L('举报') ?></button>
+        <?php endif; ?>
       <?php else: ?>
         <a class="cb-btn sm primary" href="<?= h(url('login')) ?>"><?= L('登录后互动') ?></a>
       <?php endif; ?>
     <?php endif; ?>
   </div>
+  <?php if ($current_user && !$is_self): ?>
+  <!-- 举报用户弹框：与主题页共用 app.js 的统一处理 -->
+  <div id="report-box" class="hide mt-16">
+    <form method="post" action="<?= h(url('user/' . (int)$p['id'] . '/report')) ?>" id="report-form">
+      <?= csrf_field() ?>
+      <div class="cb-form-item">
+        <label><?= L('举报对象') ?></label>
+        <div class="text-sm" id="report-target" style="padding:6px 0"><?= h((string)($p['nickname'] ?: $p['username'])) ?></div>
+      </div>
+      <div class="cb-form-item">
+        <label><?= L('举报原因') ?></label>
+        <select class="cb-select" name="reason" id="report-reason" required>
+          <?php foreach (\App\Models\Report::reasonsFor('user') as $rs): ?>
+            <option value="<?= h($rs) ?>"><?= h($rs) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="cb-form-item">
+        <textarea class="cb-textarea" name="detail" placeholder="<?= L('补充说明（可选）') ?>"></textarea>
+      </div>
+      <div class="flex gap-8 items-center">
+        <button class="cb-btn danger" type="submit"><?= L('提交举报') ?></button>
+        <button class="cb-btn" type="button" id="report-cancel"><?= L('取消') ?></button>
+      </div>
+    </form>
+  </div>
+  <?php endif; ?>
 </div>
 
 <div class="cb-card" id="guestbook">
@@ -139,7 +170,7 @@ $medals = $medals ?? [];
                   </form>
                 <?php endif; ?>
               </div>
-              <div class="cb-guestbook-item__content"><?= nl2br(h((string)$g['content'])) ?></div>
+              <div class="cb-guestbook-item__content"><?= emoji_in_content(nl2br(h((string)$g['content']))) ?></div>
             </div>
           </div>
         <?php endforeach; ?>
@@ -169,7 +200,7 @@ $medals = $medals ?? [];
     <?php foreach ($posts as $pp): ?>
       <div class="cb-list-item">
         <a class="t" href="<?= h(url('thread/' . $pp['thread_id'] . '#post-' . $pp['id'])) ?>" style="color:var(--color-text)">
-          <?= h(str_cut($pp['content_text'], 40)) ?>
+          <?= emoji_in_content(h(str_cut($pp['content_text'], 40))) ?>
         </a>
         <span class="text-xs text-muted"><?= h(time_ago($pp['created_at'])) ?></span>
       </div>
@@ -184,7 +215,7 @@ $medals = $medals ?? [];
     <div class="cb-card__body">
       <?php foreach ($says as $s): ?>
         <div class="cb-list-item">
-          <span class="t"><?= h(str_cut($s['content'], 50)) ?></span>
+          <span class="t"><?= emoji_in_content(h(str_cut($s['content'], 50))) ?></span>
           <span class="text-xs text-muted"><?= h(time_ago($s['created_at'])) ?></span>
         </div>
       <?php endforeach; ?>
@@ -192,26 +223,43 @@ $medals = $medals ?? [];
   </div>
 <?php endif; ?>
 
-<div class="cb-card">
+<?php
+$peopleBlock = static function (string $title, array $rows, string $idKey, string $emptyText): void {
+    $count = count($rows);
+    ?>
+    <div class="cb-people">
+      <div class="cb-people__head">
+        <span class="cb-people__title"><?= h($title) ?></span>
+        <span class="cb-people__count"><?= $count ?></span>
+      </div>
+      <?php if ($rows): ?>
+        <div class="cb-people__grid">
+          <?php foreach (array_slice($rows, 0, 24) as $row):
+            $pid = (int)($row[$idKey] ?? 0);
+            if ($pid <= 0) { continue; }
+            $pname = trim((string)($row['nickname'] ?? '')) !== '' ? (string)$row['nickname'] : (string)($row['username'] ?? '');
+            if ($pname === '') { $pname = '用户#' . $pid; }
+          ?>
+            <a class="cb-people__item" href="<?= h(url('user/' . $pid)) ?>" title="<?= h($pname) ?>">
+              <img class="cb-avatar cb-people__avatar" src="<?= h(avatar_url(['avatar' => $row['avatar'] ?? ''])) ?>" alt="" loading="lazy">
+              <span class="cb-people__name"><?= h($pname) ?></span>
+            </a>
+          <?php endforeach; ?>
+        </div>
+        <?php if ($count > 24): ?><div class="cb-people__more"><?= L('仅展示前 24 位') ?></div><?php endif; ?>
+      <?php else: ?>
+        <div class="cb-people__empty"><?= h($emptyText) ?></div>
+      <?php endif; ?>
+    </div>
+    <?php
+};
+?>
+<div class="cb-card cb-people-card">
   <div class="cb-card__header"><?= L('粉丝 / 关注') ?></div>
   <div class="cb-card__body">
-    <div class="text-sm" style="margin-bottom:8px">粉丝（<?= count($followers) ?>）</div>
-    <div class="cb-user-list">
-      <?php foreach (array_slice($followers, 0, 20) as $f): ?>
-        <a href="<?= h(url('user/' . $f['user_id'])) ?>" title="<?= h($f['nickname'] ?: $f['username']) ?>">
-          <img class="cb-avatar" style="width:34px;height:34px;border-radius:8px" src="<?= h(avatar_url(['avatar' => $f['avatar'] ?? ''])) ?>" alt="">
-        </a>
-      <?php endforeach; ?>
-      <?php if (!$followers): ?><span class="text-sm text-muted"><?= L('暂无') ?></span><?php endif; ?>
-    </div>
-    <div class="text-sm" style="margin:12px 0 8px">关注（<?= count($following) ?>）</div>
-    <div class="cb-user-list">
-      <?php foreach (array_slice($following, 0, 20) as $f): ?>
-        <a href="<?= h(url('user/' . $f['follow_id'])) ?>" title="<?= h($f['nickname'] ?: $f['username']) ?>">
-          <img class="cb-avatar" style="width:34px;height:34px;border-radius:8px" src="<?= h(avatar_url(['avatar' => $f['avatar'] ?? ''])) ?>" alt="">
-        </a>
-      <?php endforeach; ?>
-      <?php if (!$following): ?><span class="text-sm text-muted"><?= L('暂无') ?></span><?php endif; ?>
+    <div class="cb-people-wrap">
+      <?php $peopleBlock(L('粉丝'), $followers, 'user_id', L('还没有粉丝，多发帖互动试试')); ?>
+      <?php $peopleBlock(L('关注'), $following, 'follow_id', L('还没有关注任何人')); ?>
     </div>
   </div>
 </div>

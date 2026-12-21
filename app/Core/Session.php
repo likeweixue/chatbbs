@@ -32,13 +32,13 @@ class Session
         @session_start();
         self::$started = true;
 
-        if (empty($_SESSION['_flash_next'])) {
+        if (!isset($_SESSION['_flash_next']) || !is_array($_SESSION['_flash_next'])) {
             $_SESSION['_flash_next'] = [];
         }
-        // 老 flash 清理
-        if (isset($_SESSION['_flash'])) {
-            $_SESSION['_flash'] = [];
-        }
+        // 保留上一次请求留下的 _flash 供本次页面读取（读取后即 unset），
+        // 不能在这里清空，否则保存后跳转的提示会被吃掉。
+        // 请求结束（包括 back() 里 header + exit 的情况）由 shutdown 统一轮转 flash。
+        register_shutdown_function([self::class, 'rotateFlash']);
     }
 
     public static function get(string $key, $default = null)
@@ -77,14 +77,17 @@ class Session
         return $v;
     }
 
+    private static bool $flashRotated = false;
+
     /**
-     * 请求结束时把 _flash_next 转成 _flash（由 shutdown 调用）
+     * 请求结束时把 _flash_next 转成 _flash（Router 与 shutdown 都会调用，只生效一次）
      */
     public static function rotateFlash(): void
     {
-        if (!self::$started) {
+        if (!self::$started || self::$flashRotated || session_status() !== PHP_SESSION_ACTIVE) {
             return;
         }
+        self::$flashRotated = true;
         $_SESSION['_flash'] = $_SESSION['_flash_next'] ?? [];
         $_SESSION['_flash_next'] = [];
     }
