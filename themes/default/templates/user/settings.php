@@ -37,16 +37,59 @@
     <?php if ($tab === 'avatar'): ?>
       <div class="flex items-center gap-12">
         <img class="cb-avatar cb-avatar-lg" src="<?= h(avatar_url($p)) ?>" alt="" id="avatar-preview">
-        <div>
+        <div style="flex:1;min-width:0">
           <form method="post" action="<?= h(url('user/settings/avatar')) ?>" enctype="multipart/form-data"
-                id="avatar-form">
+                id="avatar-form" class="cb-avatar-form">
             <?= csrf_field() ?>
-            <input type="file" name="avatar" accept="image/*" required
-                   onchange="var f=this;var fd=new FormData(f.form);fetch(f.form.action,{method:'POST',body:fd,headers:{'X-Requested-With':'XMLHttpRequest'}}).then(r=>r.json()).then(r=>{if(r.ok){document.getElementById('avatar-preview').src=r.data.url;CB.toast(r.msg,'success');}else{CB.toast(r.msg,'error');}})">
+            <input type="file" name="avatar" id="avatar-file" accept="image/*" required
+                   onchange="var p=this.parentElement.querySelector('.cb-avatar-file-name');if(p)p.textContent=this.files&&this.files[0]?this.files[0].name:''">
+            <label class="cb-btn" for="avatar-file"><?= L('选择图片') ?></label>
+            <span class="cb-avatar-file-name text-sm text-muted" style="margin-left:8px"></span>
+            <button class="cb-btn primary" type="submit" style="margin-top:8px"><?= L('上传头像') ?></button>
+            <span class="cb-avatar-save-tip text-xs text-muted" style="margin-left:8px"></span>
           </form>
-          <div class="cb-form-tip">支持 jpg / png / gif / webp，大小不超过 <?= h(config('upload_max_size')) ?>MB</div>
+          <div class="cb-form-tip" style="margin-top:8px"><?= L('选择图片后点击「上传头像」保存') ?>，支持 jpg / png / gif / webp，<?= L('大小不超过') ?> <?= h(config('upload_max_size')) ?>MB</div>
         </div>
       </div>
+      <script>
+      (function () {
+        var form = document.getElementById('avatar-form');
+        if (!form) return;
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var file = document.getElementById('avatar-file');
+          var tip = form.querySelector('.cb-avatar-save-tip');
+          if (!file || !file.files || !file.files[0]) {
+            if (tip) tip.textContent = '<?= L('请先选择图片') ?>';
+            return;
+          }
+          if (tip) tip.textContent = '<?= L('上传中') ?>…';
+          var fd = new FormData(form);
+          fetch(form.action, { method: 'POST', body: fd, credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+              if (res && res.ok) {
+                var prev = document.getElementById('avatar-preview');
+                if (prev && res.data && res.data.url) {
+                  prev.src = res.data.url + '?t=' + Date.now();
+                }
+                file.value = '';
+                var nm = form.querySelector('.cb-avatar-file-name'); if (nm) nm.textContent = '';
+                if (tip) tip.textContent = '<?= L('已保存') ?>';
+                if (window.CB && CB.toast) { CB.toast(res.msg || '<?= L('头像已更新') ?>', 'success'); }
+              } else {
+                if (tip) tip.textContent = '';
+                if (window.CB && CB.toast) { CB.toast((res && res.msg) || '<?= L('上传失败') ?>', 'error'); }
+              }
+            })
+            .catch(function () {
+              if (tip) tip.textContent = '';
+              if (window.CB && CB.toast) { CB.toast('<?= L('网络异常，请重试') ?>', 'error'); }
+            });
+        });
+      })();
+      </script>
       <form method="post" action="<?= h(url('user/settings/avatar-url')) ?>" class="cb-avatar-url">
         <?= csrf_field() ?>
         <label for="avatar_url"><?= L('使用图床图片链接') ?></label>

@@ -106,6 +106,7 @@ class WikiController extends BaseController
         if ($newSlug !== (string)$page['slug'] && Wiki::slugExists($newSlug)) {
             $this->back('该词条路径已被使用');
         }
+        $before = mb_substr(trim(strip_tags((string)($page['content_html'] ?? ''))), 0, 2000);
         Wiki::update((int)$page['id'], [
             'slug' => $newSlug,
             'title' => mb_substr($title, 0, 200),
@@ -113,6 +114,23 @@ class WikiController extends BaseController
             'content_text' => mb_substr(trim(strip_tags($html)), 0, 5000),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
+        // 词条被他人修改时通知创建者，便于回溯内容变化
+        $authorId = (int)($page['user_id'] ?? $page['created_by'] ?? 0);
+        $uid = (int)$this->userId();
+        if ($authorId > 0 && $authorId !== $uid && $before !== mb_substr(trim(strip_tags($html)), 0, 2000)) {
+            $editor = $this->user();
+            $editorName = trim((string)($editor['nickname'] ?? '')) !== ''
+                ? (string)$editor['nickname']
+                : (string)($editor['username'] ?? '某位用户');
+            \App\Models\Notification::safe(
+                $authorId,
+                'wiki',
+                '你创建的词条被编辑',
+                $editorName . ' 编辑了词条「' . mb_substr($title, 0, 40) . '」',
+                'wiki/' . $newSlug,
+                $uid
+            );
+        }
         Session::flash('success', '词条已保存');
         \redirect('wiki/' . $newSlug);
     }

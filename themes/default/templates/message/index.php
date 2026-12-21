@@ -15,7 +15,7 @@
                 <?= h($c['user']['nickname'] ?? $c['user']['username'] ?? '') ?>
               </div>
               <div class="text-xs text-muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-                <?= h(str_cut($c['last']['content'], 20)) ?>
+                <?= emoji_in_content(h(str_cut($c['last']['content'], 20))) ?>
               </div>
             </div>
             <?php if ($c['unread'] > 0): ?><span class="cb-badge"><?= (int)$c['unread'] ?></span><?php endif; ?>
@@ -31,7 +31,7 @@
               <div class="cb-pm__msg <?= $mine ? 'mine' : '' ?>">
                 <img class="cb-avatar cb-avatar-sm" src="<?= h(avatar_url(['avatar' => $mine ? ($current_user['avatar'] ?? '') : ($with['avatar'] ?? '')])) ?>" alt="">
                 <div>
-                  <div class="cb-pm__bubble"><?= h($msg['content']) ?></div>
+                  <div class="cb-pm__bubble"><?= emoji_in_content(h($msg['content'])) ?></div>
                   <div class="text-xs text-muted" style="margin-top:4px"><?= h(format_date($msg['created_at'])) ?></div>
                 </div>
               </div>

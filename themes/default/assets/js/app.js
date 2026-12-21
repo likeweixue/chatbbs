@@ -89,7 +89,18 @@
   /* ---------- 内置弹窗（替代 alert / confirm / prompt） ---------- */
   function modalParts() {
     var mask = document.getElementById('cb-modal');
-    if (!mask) return null;
+    if (!mask) {
+      // 兜底：极少数主题布局缺省模态框 DOM 时动态补上，避免所有 CB.modal 操作静默失效
+      mask = document.createElement('div');
+      mask.className = 'cb-modal-mask';
+      mask.id = 'cb-modal';
+      mask.hidden = true;
+      mask.innerHTML = '<div class="cb-modal-box" role="dialog" aria-modal="true">'
+        + '<div class="cb-modal-title" id="cb-modal-title"></div>'
+        + '<div class="cb-modal-body" id="cb-modal-body"></div>'
+        + '<div class="cb-modal-actions" id="cb-modal-actions"></div></div>';
+      (document.body || document.documentElement).appendChild(mask);
+    }
     return {
       mask: mask,
       title: mask.querySelector('#cb-modal-title'),
@@ -198,28 +209,32 @@
   });
   function imgpickSet(wrap, url) {
     var input = wrap.querySelector('input[type="text"], input[type="hidden"]');
-    if (input) { input.value = url || ''; }
+    if (input) {
+      input.value = url || '';
+      // 通知外部（如圈子创建页的实时预览）图片已变化
+      try { input.dispatchEvent(new Event('change', { bubbles: true })); } catch (err) {}
+    }
     var img = wrap.querySelector('.cb-imgpick-img');
-    var plus = wrap.querySelector('.cb-imgpick-plus');
+    var empty = wrap.querySelector('.cb-imgpick-empty');
     var dots = wrap.querySelector('[data-imgpick-more]');
     var clear = wrap.querySelector('[data-imgpick-act="clear"]');
-    if (clear) {
-      var html = clear.outerHTML;
-      if (url) {
-        if (!wrap.querySelector('[data-imgpick-act="clear"]')) {
-          wrap.querySelector('.cb-imgpick-pop').insertAdjacentHTML('beforeend', html);
+    if (url) {
+      if (!clear) {
+        var pop = wrap.querySelector('.cb-imgpick-pop');
+        if (pop) {
+          pop.insertAdjacentHTML('beforeend', '<button type="button" class="danger" data-imgpick-act="clear">' + cbT('删除') + '</button>');
         }
-      } else if (clear) {
-        clear.remove();
       }
+    } else if (clear) {
+      clear.remove();
     }
     if (url) {
       if (img) { img.src = url; img.hidden = false; }
-      if (plus) { plus.hidden = true; }
+      if (empty) { empty.hidden = true; }
       if (dots) { dots.hidden = false; }
     } else {
       if (img) { img.removeAttribute('src'); img.hidden = true; }
-      if (plus) { plus.hidden = false; }
+      if (empty) { empty.hidden = false; }
       if (dots) { dots.hidden = true; }
     }
     wrap.classList.toggle('has-image', !!url);
@@ -233,11 +248,46 @@
     if (!wrap) return;
     var act = item.getAttribute('data-imgpick-act');
     wrap.querySelectorAll('.cb-imgpick-pop').forEach(function (n) { n.classList.remove('open'); });
-    if (act === 'upload' || act === 'library') {
+    if (act === 'upload') {
       var file = wrap.querySelector('.cb-imgpick-file');
       if (file) {
         file.dataset.mode = act;
         file.click();
+      }
+    } else if (act === 'library') {
+      // 打开附件库弹窗，列出已上传的图片供选择
+      var apiBase = window.CB_API_BASE || (SITE + '/');
+      var sep = apiBase.indexOf('?') >= 0 ? '&' : '?';
+      if (window.CB && CB.modal) {
+        CB.modal(cbT('附件库'), '<div class="cb-ed-library" data-imgpick-library style="display:grid;grid-template-columns:repeat(auto-fill,minmax(80px,1fr));gap:6px">' + cbT('加载中…') + '</div>', []);
+        var libBox = document.querySelector('[data-imgpick-library]');
+        if (libBox) {
+          fetch(apiBase + 'api/my-files' + sep + 'type=image', { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+              var items = (res && res.data && res.data.items) || [];
+              if (!items.length) { libBox.textContent = cbT('暂无图片，先上传一张吧'); return; }
+              libBox.innerHTML = '';
+              items.forEach(function (it) {
+                var cell = document.createElement('button');
+                cell.type = 'button';
+                cell.className = 'cb-ed-library__item';
+                cell.title = it.name || '';
+                cell.innerHTML = '<img src="' + (it.url || '') + '" alt="" loading="lazy">';
+                cell.addEventListener('click', function () {
+                  imgpickSet(wrap, it.url);
+                  var mask = document.getElementById('cb-modal');
+                  if (mask) mask.hidden = true;
+                });
+                libBox.appendChild(cell);
+              });
+            })
+            .catch(function () { libBox.textContent = cbT('加载失败，请稍后重试'); });
+        }
+      } else {
+        // 无弹窗组件时退化为打开文件选择
+        var f2 = wrap.querySelector('.cb-imgpick-file');
+        if (f2) { f2.dataset.mode = 'upload'; f2.click(); }
       }
     } else if (act === 'link') {
       cbPrompt(cbT('图片地址'), function (v) {
@@ -269,13 +319,23 @@
   });
 
   /* ---------- 通用删除确认：[data-confirm] ---------- */
+  // data-confirm 可以是提示文本本身，也可以是 "1"（表示提示文本在 data-confirm-text 里）。
+  // 历史上 profile 的屏蔽按钮写成 data-confirm="1" + data-confirm-text="确定屏蔽该用户？"，
+  // 老逻辑把 "1" 当提示文本弹出来，所以弹窗只显示一个"1"。这里统一兼容两种写法。
+  function confirmTextOf(el) {
+    var raw = (el.getAttribute('data-confirm') || '').trim();
+    if (raw === '' || raw === '1') {
+      return (el.getAttribute('data-confirm-text') || '').trim() || cbT('确定执行此操作？');
+    }
+    return raw;
+  }
   document.addEventListener('click', function (e) {
     var el = e.target.closest('[data-confirm]');
     if (!el) return;
     if (el.dataset.cbOk === '1') { delete el.dataset.cbOk; return; }
     e.preventDefault();
     e.stopPropagation();
-    cbConfirm(el.getAttribute('data-confirm'), function () {
+    cbConfirm(confirmTextOf(el), function () {
       el.dataset.cbOk = '1';
       var form = el.closest('form');
       if (form) { form.submit(); } else { el.click(); }
@@ -287,7 +347,7 @@
     if (!form || !form.hasAttribute('data-confirm')) return;
     if (form.dataset.cbOk === '1') { delete form.dataset.cbOk; return; }
     e.preventDefault();
-    cbConfirm(form.getAttribute('data-confirm'), function () {
+    cbConfirm(confirmTextOf(form), function () {
       form.dataset.cbOk = '1';
       form.submit();
     });
@@ -408,6 +468,28 @@
     });
   }
 
+  /* 点击通知条目（下拉 / 通知中心）：open 路由负责服务端标已读，这里先做即时 UI 反馈，
+     尤其是管理员链接新开窗口时原页面不会刷新，不能让红点和未读高亮继续挂着 */
+  document.addEventListener('click', function (e) {
+    if (!e.target || !e.target.closest) return;
+    var link = e.target.closest('a');
+    if (!link) return;
+    var item = link.closest('[data-notif-id]');
+    if (!item || item.getAttribute('data-notif-unread') !== '1') return;
+    if (!/notifications\/\d+\/open(?:[?&#]|$)/.test(link.getAttribute('href') || '')) return;
+    item.setAttribute('data-notif-unread', '0');
+    var badge = document.querySelector('#btn-notifications .cb-badge');
+    if (badge && badge.style.display !== 'none') {
+      var left = Math.max(0, (parseInt(badge.textContent, 10) || 0) - 1);
+      if (left > 0) { badge.textContent = left; } else { badge.style.display = 'none'; }
+    }
+    if (item.classList.contains('cb-list-item')) {
+      item.style.background = '';
+      var readForm = item.querySelector('form[action$="/read"]');
+      if (readForm) readForm.remove();
+    }
+  });
+
   /* ---------- 布局切换下拉 ---------- */
   var layoutBtn = document.getElementById('btn-layout');
   var layoutMenu = document.getElementById('menu-layout');
@@ -452,6 +534,11 @@
   }
 
   function loadNotifications() {
+    // 准实时模块接管下拉刷新（首屏就带有缓存内容 + 轮询自动更新），避免两套渲染不一致
+    if (typeof window.CBLiveLoadNotifications === 'function') {
+      window.CBLiveLoadNotifications();
+      return;
+    }
     var list = bellMenu.querySelector('.list');
     fetch(API + 'api/notifications', { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
       .then(function (r) { return r.json(); })
@@ -463,7 +550,13 @@
           return;
         }
         list.innerHTML = items.map(function (n) {
-          return '<a class="item" href="' + (n.link || PAGE + 'notifications') + '">' +
+          var rawLink = n.link || '';
+          // 点击通知统一走 open 路由：服务端先标已读再跳转目标
+          var link = n.id ? PAGE + 'notifications/' + encodeURIComponent(n.id) + '/open' : (rawLink || PAGE + 'notifications');
+          // 后台处理入口新开窗口，避免管理员从前台通知跳走后丢失当前页面
+          var blank = /\/admin\/index\.php|[?&]r=admin([&#]|$)/i.test(rawLink);
+          return '<a class="item" href="' + escapeHtml(link) + '"' + (blank ? ' target="_blank" rel="noopener noreferrer"' : '') +
+            ' data-notif-id="' + escapeHtml(n.id || 0) + '" data-notif-unread="1">' +
             '<span class="cb-notify-ico">' + (n.icon || '') + '</span>' +
             '<span style="flex:1;min-width:0"><div class="t">' + escapeHtml(n.title) + '</div>' +
             '<div class="c">' + escapeHtml(n.content || '') + ' · ' + n.time + '</div></span></a>';
@@ -493,9 +586,16 @@
         if (b2) { m > 0 ? (b2.textContent = m, b2.style.display = '') : (b2.style.display = 'none'); }
       }).catch(function () { });
   }
-  if (document.querySelector('#btn-notifications')) {
-    pollCounters();
-    setInterval(pollCounters, 60000);
+  // 准实时模块 live.js 接管角标轮询（更短的间隔 + 与新帖/新回复共用一次请求），
+  // 避免两套轮询重复请求。仅在未加载 live.js 时保留旧逻辑兜底。
+  if (!window.CB_LIVE || !window.CB_LIVE.enable) {
+    if (document.querySelector('#btn-notifications') || document.querySelector('#btn-messages')) {
+      pollCounters();
+      setInterval(function () { if (!document.hidden) { pollCounters(); } }, 15000);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) { pollCounters(); }
+      });
+    }
   }
 
   /* ---------- 主题切换按钮（图标由 CSS 按当前主题自动切换） ---------- */
@@ -673,7 +773,14 @@
     var input = form.querySelector('[name=reply_to]');
     if (input) { input.value = btn.getAttribute('data-reply-to'); }
     var tip = document.getElementById('reply-to-tip');
-    if (tip) { tip.classList.remove('hide'); }
+    if (tip) {
+      tip.classList.remove('hide');
+      // 显示正在回复谁，避免用户不知道回复的是楼层还是评论
+      var name = (btn.getAttribute('data-reply-name') || '').trim();
+      var who = tip.querySelector('[data-reply-who]');
+      if (who) { who.textContent = name; }
+      if (name) { tip.classList.add('has-target'); }
+    }
     var card = document.getElementById('reply-card');
     if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     var ed = (document.getElementById('reply-content') || {}).__cbEditor;
@@ -690,7 +797,119 @@
         if (input) { input.value = 0; }
       }
       var tip = document.getElementById('reply-to-tip');
-      if (tip) { tip.classList.add('hide'); }
+      if (tip) {
+        tip.classList.add('hide');
+        tip.classList.remove('has-target');
+        var who = tip.querySelector('[data-reply-who]');
+        if (who) { who.textContent = ''; }
+      }
+    });
+  }
+
+  /* ---------- 举报：主题 / 楼层 / 楼中楼 / 用户 统一入口 ----------
+   * 按钮只带 data-report-type / data-report-id / data-report-title，
+   * 统一填充页面上的 #report-box 并切换表单 action，避免每层楼各写一个表单。
+   * 举报原因按类型动态加载（后台「举报审核 → 举报原因设置」可配置）。
+   */
+  var REPORT_TYPE_LABEL = {
+    thread: '主题', post: '回复', user: '用户', say: '说说', circle: '圈子', pm: '私信', group_message: '群消息'
+  };
+  function fillReportReasons(type) {
+    var sel = document.getElementById('report-reason');
+    if (!sel) { return; }
+    var map = window.CB_REPORT_REASONS || {};
+    var list = (map && map[type]) ? map[type] : ((map && map.thread) ? map.thread : ['其他']);
+    sel.innerHTML = list.map(function (v) {
+      return '<option value="' + String(v).replace(/"/g, '&quot;') + '">' + String(v).replace(/</g, '&lt;') + '</option>';
+    }).join('');
+  }
+  // 实时拉取后台最新的举报原因（不缓存），返回 Promise<map|null>
+  function refreshReportReasons(type) {
+    var api = window.CB_API_BASE || (SITE + '/');
+    return fetch(api + 'api/report-reasons', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      if (!res || !res.ok || !res.data || !res.data.reasons) { return null; }
+      window.CB_REPORT_REASONS = res.data.reasons;
+      return res.data.reasons;
+    }).catch(function () { return null; });
+  }
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-report]');
+    if (!btn) return;
+    e.preventDefault();
+    var box = document.getElementById('report-box');
+    var form = document.getElementById('report-form');
+    if (!box || !form) {
+      toast(cbT('登录后才能举报'));
+      return;
+    }
+    var type = btn.getAttribute('data-report-type') || 'thread';
+    var id = btn.getAttribute('data-report-id') || '0';
+    var title = btn.getAttribute('data-report-title') || '';
+    var base = (window.CB_SITE_URL || '/');
+    if (base.slice(-1) !== '/') { base += '/'; }
+    // 按类型选择举报接口：回复 post / 用户 user / 说说 say / 圈子 circle / 主题 thread
+    var prefix = type === 'post' ? 'post/' : (type === 'user' ? 'user/' : (type === 'say' ? 'say/' : (type === 'circle' ? 'circle/' : 'thread/')));
+    form.setAttribute('action', base + prefix + id + '/report');
+    var target = document.getElementById('report-target');
+    if (target) {
+      var label = REPORT_TYPE_LABEL[type] || '内容';
+      target.textContent = label + '：' + title;
+    }
+    // 先用页面内嵌原因立即展示，随后静默拉取后台最新配置并刷新选项（保留已选值）
+    fillReportReasons(type);
+    refreshReportReasons(type).then(function (map) {
+      if (!map) return;
+      var sel = document.getElementById('report-reason');
+      if (!sel) return;
+      var keep = sel.value;
+      var btnType = btn.getAttribute('data-report-type') || 'thread';
+      if (btnType !== type) return; // 用户已点了别的举报对象
+      fillReportReasons(type);
+      if (keep && Array.prototype.some.call(sel.options, function (o) { return o.value === keep; })) {
+        sel.value = keep;
+      }
+    });
+    box.classList.remove('hide');
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  // 举报框取消按钮：直接收起，无需刷新页面
+  var reportCancel = document.getElementById('report-cancel');
+  if (reportCancel) {
+    reportCancel.addEventListener('click', function () {
+      var box = document.getElementById('report-box');
+      var form = document.getElementById('report-form');
+      if (box) { box.classList.add('hide'); }
+      if (form) { form.reset(); }
+    });
+  }
+
+  /* 举报表单：异步提交，避免整页跳转丢上下文 */
+  var reportForm = document.getElementById('report-form');
+  if (reportForm) {
+    reportForm.addEventListener('submit', function (e) {
+      var reason = reportForm.querySelector('[name=reason]');
+      if (reason && !reason.value) { e.preventDefault(); toast(cbT('请选择举报原因')); return; }
+      e.preventDefault();
+      var fd = new FormData(reportForm);
+      fetch(reportForm.getAttribute('action'), {
+        method: 'POST',
+        body: fd,
+        credentials: 'same-origin',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      }).then(function (r) { return r.json(); })
+        .then(function (res) {
+          toast((res && res.msg) || cbT('已提交'));
+          if (res && res.ok) {
+            var box = document.getElementById('report-box');
+            if (box) { box.classList.add('hide'); }
+            reportForm.reset();
+          }
+        })
+        .catch(function () { toast(cbT('提交失败，请稍后重试')); });
     });
   }
 
@@ -1412,31 +1631,43 @@
     if (e.key === 'Escape' && !quickModal.hidden) closeQuick();
   });
 
-  document.querySelectorAll('[data-thread-quick]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var id = btn.getAttribute('data-id');
-      var action = btn.getAttribute('data-thread-quick');
-      if (action === 'move' || action === 'tags') {
-        openQuick(id, action);
-        return;
+  function postQuick(action, id, extra) {
+    quickState = { id: id, action: action };
+    var data = new FormData();
+    data.append('action', action);
+    data.append('_csrf', window.CB_CSRF || '');
+    if (extra) {
+      for (var k in extra) {
+        if (Object.prototype.hasOwnProperty.call(extra, k)) data.append(k, extra[k]);
       }
-      quickState = { id: id, action: action };
-      var data = new FormData();
-      data.append('action', action);
-      data.append('_csrf', window.CB_CSRF || '');
-      if (action === 'color') {
-        var color = btn.closest('.cb-thread-menu').querySelector('[data-thread-color]');
-        data.append('title_color', color ? color.value : '');
-      } else if (action === 'hide') {
-        (window.cbConfirm || window.confirm)('确定隐藏该主题？隐藏后前台不再显示，但不会删除。', function () {
-          btn.classList.add('hide');
-          request(API + 'api/thread/hide', { id: btn.dataset.id }).then(function (res) {
-            if (!res.ok) { toast(res.msg || '操作失败', 'error'); btn.classList.remove('hide'); }
-          });
-        });
+    }
+    submitQuick(data);
+  }
+  // 事件委托：实时刷新插入的新帖也能使用「更多」里的快捷操作
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-thread-quick]');
+    if (!btn) return;
+    var id = btn.getAttribute('data-id');
+    var action = btn.getAttribute('data-thread-quick');
+    if (action === 'move' || action === 'tags') {
+      openQuick(id, action);
+      return;
+    }
+    if (action === 'color') {
+      var color = btn.closest('.cb-thread-menu').querySelector('[data-thread-color]');
+      postQuick('color', id, { title_color: color ? color.value : '' });
+      return;
+    }
+    if (action === 'hide') {
+      var hideMsg = '确定隐藏该主题？隐藏后前台不再显示，但不会删除。';
+      if (window.cbConfirm) {
+        window.cbConfirm(hideMsg, function () { postQuick('hide', id); });
+      } else if (window.confirm(hideMsg)) {
+        postQuick('hide', id);
       }
-      submitQuick(data);
-    });
+      return;
+    }
+    postQuick(action, id);
   });
 })();
 
@@ -1594,4 +1825,226 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closeAll(null);
   });
+})();
+
+/* ---------- 密码框显示 / 隐藏（眼睛按钮） ----------
+   自动包裹页面上的 password 输入框，点击眼睛切换明文；支持登录/注册/改密/重置。 */
+(function () {
+  function label() { return (window.cbT && cbT('显示密码')) || '显示密码'; }
+  function wrap(input) {
+    if (!input || input.dataset.pwToggle === '1') return;
+    // 已在带开关的结构里则跳过
+    if (input.parentElement && input.parentElement.classList.contains('cb-pw-wrap')) return;
+    input.dataset.pwToggle = '1';
+    var box = document.createElement('div');
+    box.className = 'cb-pw-wrap';
+    input.parentNode.insertBefore(box, input);
+    box.appendChild(input);
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cb-pw-eye';
+    btn.setAttribute('aria-label', label());
+    btn.title = label();
+    btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    btn.addEventListener('click', function () {
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.classList.toggle('is-on', show);
+      btn.setAttribute('aria-label', (window.cbT && cbT(show ? '隐藏密码' : '显示密码')) || (show ? '隐藏密码' : '显示密码'));
+      btn.title = btn.getAttribute('aria-label');
+      input.focus();
+    });
+    box.appendChild(btn);
+  }
+  function init() {
+    document.querySelectorAll('input[type="password"]').forEach(wrap);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+
+/* ---------- 正文表情：悬停显示中文名（用正文同一张图），全站通用 ----------
+ * 帖子 / 博客 / 说说等正文里的表情是 <img class="cb-emoji-inline">，
+ * 原生 title tooltip 会把 data-emoji-char 的系统 emoji 用系统字体渲染，和正文的 SVG 图不一样。
+ * 这里给出与聊天页一致的深色圆角提示：中文名 + 正文同款图片，并在显示时临时移除 title，
+ * 避免系统 tooltip 弹出造成“两个提示 / 表情不一致”。聊天页已自带完整 tip，检测存在则跳过。
+ */
+(function () {
+  'use strict';
+  if (document.querySelector('.cb-emoji-tip')) { return; } // 聊天页已有自己的实现
+  if (!document.querySelector('.cb-emoji-inline')) { return; } // 本页没有表情，省事
+
+  var tip = document.createElement('div');
+  tip.className = 'cb-emoji-tip';
+  tip.hidden = true;
+  document.body.appendChild(tip);
+
+  var active = null; // 当前正在提示的表情图
+
+  function restoreTitle(el) {
+    if (el && el.getAttribute) {
+      var bak = el.getAttribute('data-cb-emoji-title');
+      if (bak !== null) {
+        el.setAttribute('title', bak);
+        el.removeAttribute('data-cb-emoji-title');
+      }
+    }
+  }
+
+  function show(el) {
+    if (active && active !== el) { restoreTitle(active); }
+    active = el;
+    var name = el.getAttribute('data-emoji-name') || '';
+    var ch = el.getAttribute('data-emoji-char') || el.getAttribute('alt') || '';
+    var src = el.getAttribute('src') || '';
+    if (!name && !ch) { return; }
+
+    // 临时收起原生 title，避免系统字体表情 tooltip 与本提示重叠、显示不一致
+    var t = el.getAttribute('title');
+    if (t !== null) {
+      el.setAttribute('data-cb-emoji-title', t);
+      el.removeAttribute('title');
+    }
+
+    tip.textContent = '';
+    if (name) {
+      var nm = document.createElement('span');
+      nm.className = 'cb-emoji-tip__name';
+      nm.textContent = name;
+      tip.appendChild(nm);
+    }
+    // 用正文里的同一张图，保证提示里的表情与正文完全一致
+    if (src) {
+      var img = document.createElement('img');
+      img.className = 'cb-emoji-tip__char';
+      img.src = src;
+      img.alt = ch;
+      img.draggable = false;
+      tip.appendChild(img);
+    } else if (ch) {
+      var cc = document.createElement('span');
+      cc.className = 'cb-emoji-tip__char';
+      cc.textContent = ch;
+      tip.appendChild(cc);
+    }
+    tip.hidden = false;
+    var r = el.getBoundingClientRect();
+    var tw = tip.offsetWidth;
+    var th = tip.offsetHeight;
+    var left = Math.min(Math.max(6, r.left + r.width / 2 - tw / 2), window.innerWidth - tw - 6);
+    var top = r.top - th - 8;
+    if (top < 6) { top = r.bottom + 8; }
+    tip.style.left = Math.round(left) + 'px';
+    tip.style.top = Math.round(top) + 'px';
+  }
+
+  function hide() {
+    tip.hidden = true;
+    if (active) { restoreTitle(active); active = null; }
+  }
+
+  function pick(e) {
+    var el = e.target && e.target.closest ? e.target.closest('.cb-emoji-inline') : null;
+    // 编辑区内的表情用于定位光标，不弹提示
+    if (el && el.closest('.cb-editor__area')) { return null; }
+    return el;
+  }
+
+  document.addEventListener('mouseover', function (e) {
+    var el = pick(e);
+    if (el) { show(el); }
+  });
+  document.addEventListener('mouseout', function (e) {
+    var el = pick(e);
+    if (el && el === active) { hide(); }
+  });
+  document.addEventListener('pointerdown', function (e) {
+    if (!e.target.closest || !e.target.closest('.cb-emoji-inline')) { hide(); }
+  }, true);
+})();
+
+/* ---------- 闪存提示（.cb-flash）：停留数秒后自动淡出 ----------
+ * 表单提交后跳转回来的 success/error 横幅不该一直占在页面上。
+ * 成功停留 3 秒、错误停留 5 秒（错误需要更长阅读时间）；鼠标悬停时暂停计时。
+ */
+(function () {
+  var boxes = document.querySelectorAll('.cb-flash');
+  if (!boxes.length) { return; }
+  boxes.forEach(function (box) {
+    var delay = box.classList.contains('success') ? 3000 : 5000;
+    var timer = null;
+    function schedule() {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        box.classList.add('is-fading');
+        setTimeout(function () { if (box.parentNode) { box.parentNode.removeChild(box); } }, 350);
+      }, delay);
+    }
+    box.addEventListener('mouseenter', function () { clearTimeout(timer); });
+    box.addEventListener('mouseleave', schedule);
+    schedule();
+  });
+})();
+
+/* 顶栏高度同步：导航菜单多行换行后，把真实高度写入 --header-height，
+   避免吸顶侧栏 / 目录 / 二级菜单仍按单行高度定位而被顶栏盖住 */
+(function () {
+  var header = document.getElementById('cb-header');
+  if (!header) { return; }
+  var raf = 0;
+  function sync() {
+    raf = 0;
+    var desktop = window.innerWidth > 860;
+    // 先移除内联变量再量，避免 min-height 跟随上次结果导致顶栏只长不缩
+    document.documentElement.style.removeProperty('--header-height');
+    if (!desktop) { return; }
+    // 用 clientHeight（不含 1px 底边框），与 .cb-header__inner 的高度一致，
+    // 否则把含边框的总高写回 min-height 会每帧多出 1px，顶栏会被撑到整屏
+    var h = Math.round(header.clientHeight);
+    if (h > 0) {
+      document.documentElement.style.setProperty('--header-height', h + 'px');
+    }
+  }
+  function schedule() {
+    if (raf) { return; }
+    raf = window.requestAnimationFrame ? window.requestAnimationFrame(sync) : setTimeout(sync, 16);
+  }
+  sync();
+  window.addEventListener('resize', schedule);
+  if (window.ResizeObserver) {
+    try { new ResizeObserver(schedule).observe(header); } catch (e) {}
+  }
+  window.addEventListener('load', schedule);
+})();
+
+/* ---------- GET 表单在 query 路由模式下的兼容修复 ----------
+ * 未开启伪静态时 url() 输出 /?r=controller/action；浏览器提交 GET 表单会丢弃 action 里的查询串，
+ * 导致只提交表单字段（丢失 r）被当成首页。这里把 r 补成隐藏字段随表单提交。
+ */
+(function () {
+  function patch() {
+    var forms = document.querySelectorAll('form');
+    for (var i = 0; i < forms.length; i++) {
+      var f = forms[i];
+      var method = (f.getAttribute('method') || 'get').toLowerCase();
+      if (method !== 'get') { continue; }
+      var action = f.getAttribute('action') || '';
+      var m = action.match(/[?&]r=([^&#]+)/);
+      if (!m) { continue; }
+      if (f.querySelector('input[name="r"]')) { continue; }
+      var h = document.createElement('input');
+      h.type = 'hidden';
+      h.name = 'r';
+      try { h.value = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { h.value = m[1]; }
+      f.appendChild(h);
+    }
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', patch);
+  } else {
+    patch();
+  }
 })();

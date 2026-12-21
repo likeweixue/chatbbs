@@ -10,7 +10,7 @@
             <a href="<?= h(url('thread/create?forum=' . $d['forum_id'])) ?>" style="color:var(--color-text);font-weight:500">
               <?= h($d['title'] ?: L('(无标题)')) ?>
             </a>
-            <div class="text-xs text-muted"><?= h(str_cut($d['content'], 60)) ?></div>
+            <div class="text-xs text-muted"><?= emoji_in_content(h(str_cut($d['content'], 60))) ?></div>
             <div class="text-xs text-muted">更新于 <?= h(format_date($d['updated_at'])) ?></div>
           </div>
           <form method="post" action="<?= h(url('user/draft/' . $d['id'] . '/delete')) ?>" style="display:inline">

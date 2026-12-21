@@ -30,7 +30,7 @@ if (!function_exists('config')) {
     /**
      * 读取站点配置
      */
-    function config(string $key = null, $default = null)
+    function config(?string $key = null, $default = null)
     {
         return Settings::get($key, $default);
     }
@@ -142,6 +142,61 @@ if (!function_exists('admin_url')) {
     }
 }
 
+if (!function_exists('is_admin_link')) {
+    /**
+     * 判断链接是否指向本站后台：前台进入后台统一新开窗口，避免覆盖当前浏览页。
+     */
+    function is_admin_link(string $url): bool
+    {
+        $u = trim($url);
+        if ($u === '') {
+            return false;
+        }
+        // 后台统一入口：/admin/index.php?r=...
+        if (stripos($u, rtrim(site_base(), '/') . '/admin/index.php') === 0) {
+            return true;
+        }
+        if (preg_match('~[?&]r=admin(?:[/?&#=]|$)~i', $u) === 1) {
+            return true;
+        }
+        $path = (string)(parse_url($u, PHP_URL_PATH) ?: '');
+        return preg_match('#/admin/?$#i', $path) === 1 || stripos($path, '/admin/') !== false;
+    }
+}
+
+if (!function_exists('is_admin_menu_url')) {
+    /**
+     * 判断菜单链接是否指向本站管理后台（/admin、admin/index.php?r=...、完整站点地址等）。
+     *
+     * 管理后台入口固定在头像下拉菜单里（不依赖「菜单管理」数据），
+     * 因此导航菜单 / 菜单管理中都不应再出现「管理后台」这一项。
+     */
+    function is_admin_menu_url(string $url): bool
+    {
+        $u = trim($url);
+        if ($u === '') {
+            return false;
+        }
+        $base = rtrim(site_base(), '/');
+        if ($base !== '' && stripos($u, $base) === 0) {
+            $u = substr($u, strlen($base));
+        } elseif (preg_match('#^[a-z][a-z0-9+.-]*://#i', $u) || str_starts_with($u, '//')) {
+            return false;
+        }
+        $u = strtolower(ltrim($u, '/'));
+        if (str_starts_with($u, 'index.php')) {
+            $u = ltrim(substr($u, 9), '?&');
+        }
+        if (str_starts_with($u, '?r=')) {
+            $u = substr($u, 3);
+        } elseif (str_starts_with($u, 'r=')) {
+            $u = substr($u, 2);
+        }
+        $u = ltrim($u, '/');
+        return $u === 'admin' || str_starts_with($u, 'admin/') || str_starts_with($u, 'admin?');
+    }
+}
+
 if (!function_exists('admin_asset')) {
     /**
      * 后台静态资源（真实文件路径，不走 ?r= 兼容模式，否则 CSS/JS 会被当成页面返回）
@@ -162,6 +217,21 @@ if (!function_exists('theme_asset')) {
             $theme = 'default';
         }
         return site_base() . '/themes/' . $theme . '/assets/' . $path;
+    }
+}
+
+if (!function_exists('theme_asset_v')) {
+    /** 带文件修改时间戳的静态资源地址：改了 css/js 浏览器立刻拿新文件，不用手动改版本号 */
+    function theme_asset_v(string $path): string
+    {
+        $theme = (string)config('theme', 'default');
+        $path = ltrim($path, '/');
+        $file = CB_THEME_DIR . '/' . $theme . '/assets/' . $path;
+        if (!is_file($file)) {
+            $file = CB_THEME_DIR . '/default/assets/' . $path;
+        }
+        $ver = is_file($file) ? (string)@filemtime($file) : CB_VERSION;
+        return theme_asset($path) . '?v=' . rawurlencode($ver);
     }
 }
 
@@ -400,6 +470,191 @@ if (!function_exists('cb_sprite')) {
     }
 }
 
+if (!function_exists('emoji_categories')) {
+    /**
+     * 读取表情清单：static/emoji/emoji.json
+     * 结构：{"categories":[{"key":"face","name":"笑脸","items":[{"file":"1f600.svg","char":"😀","name":"微笑"}]}]}
+     * 所有表情图片统一放在 static/emoji/ 文件夹里（文件本身是 SVG，中文名登记在清单中）
+     */
+    function emoji_categories(): array
+    {
+        static $cats = null;
+        if ($cats !== null) {
+            return $cats;
+        }
+        $cats = [];
+        $file = CB_ROOT . '/static/emoji/emoji.json';
+        if (is_file($file)) {
+            $data = json_decode((string)@file_get_contents($file), true);
+            if (is_array($data) && !empty($data['categories']) && is_array($data['categories'])) {
+                $cats = $data['categories'];
+            }
+        }
+        return $cats;
+    }
+}
+
+if (!function_exists('emoji_url')) {
+    /**
+     * 表情图片地址：统一指向站点 static/emoji/ 目录
+     */
+    function emoji_url(string $file): string
+    {
+        return site_base() . '/static/emoji/' . rawurlencode($file);
+    }
+}
+
+if (!function_exists('emoji_picker_html')) {
+    /**
+     * 渲染表情选择面板的内部结构
+     * - 按分类分组展示（分类名与每个表情的中文名来自 emoji.json）
+     * - 按钮上的 data-emoji 仍是真实表情字符，发送消息时直接写入内容，不影响后端存储
+     * - 底部 label 在鼠标悬停时显示表情中文名（由页面脚本更新）
+     */
+    function emoji_picker_html(string $placeholder = '把鼠标移到表情上查看名称'): string
+    {
+        $cats = emoji_categories();
+        if (!$cats) {
+            return '<div class="cb-emoji-empty">' . h(L('未找到表情文件：static/emoji/emoji.json')) . '</div>';
+        }
+        $html = '<div class="cb-emoji-scroll">';
+        foreach ($cats as $cat) {
+            $items = is_array($cat['items'] ?? null) ? $cat['items'] : [];
+            if (!$items) {
+                continue;
+            }
+            $html .= '<div class="cb-emoji-group">'
+                . '<div class="cb-emoji-group__title">' . h((string)($cat['name'] ?? '')) . '</div>'
+                . '<div class="cb-emoji-grid">';
+            foreach ($items as $it) {
+                $char = (string)($it['char'] ?? '');
+                $name = (string)($it['name'] ?? '');
+                $file = (string)($it['file'] ?? '');
+                if ($char === '' || $file === '') {
+                    continue;
+                }
+                $html .= '<button type="button" data-emoji="' . h($char) . '" data-emoji-name="' . h($name) . '"'
+                    . ' title="' . h($name) . '" aria-label="' . h($name) . '">'
+                    . '<img src="' . h(emoji_url($file)) . '" alt="' . h($name) . '" loading="lazy" draggable="false">'
+                    . '</button>';
+            }
+            $html .= '</div></div>';
+        }
+        $html .= '</div><div class="cb-emoji-label" data-emoji-label>' . h($placeholder) . '</div>';
+        return $html;
+    }
+}
+
+if (!function_exists('emoji_map')) {
+    /**
+     * 表情字符 → 文件/中文名 映射（按字符长度从长到短排序，保证组合表情先匹配）
+     *
+     * @return array<string, array{file:string, name:string}>
+     */
+    function emoji_map(): array
+    {
+        static $map = null;
+        if ($map !== null) {
+            return $map;
+        }
+        $map = [];
+        foreach (emoji_categories() as $cat) {
+            foreach ((is_array($cat['items'] ?? null) ? $cat['items'] : []) as $it) {
+                $char = (string)($it['char'] ?? '');
+                $file = (string)($it['file'] ?? '');
+                if ($char === '' || $file === '') {
+                    continue;
+                }
+                $map[$char] = ['file' => $file, 'name' => (string)($it['name'] ?? '')];
+            }
+        }
+        // 长的字符（带变体选择符 / 组合序列）排前面
+        uksort($map, static fn(string $a, string $b): int => mb_strlen($b) <=> mb_strlen($a) ?: strcmp($a, $b));
+        return $map;
+    }
+}
+
+if (!function_exists('emoji_inline')) {
+    /**
+     * 把（已转义的）文本里的表情字符换成带中文名称的内联图片
+     * 图片来自 static/emoji；data-emoji-name 中文名 + data-emoji-char 原始字符，页面脚本据此显示「名称 + 字符」提示
+     */
+    function emoji_inline(string $escaped): string
+    {
+        $map = emoji_map();
+        if (!$map) {
+            return $escaped;
+        }
+        $pairs = [];
+        foreach ($map as $char => $meta) {
+            $name = h($meta['name']);
+            $charAttr = h($char);
+            $pairs[$char] = '<img class="cb-emoji-inline" src="' . h(emoji_url($meta['file'])) . '"'
+                . ' alt="' . $charAttr . '" data-emoji-char="' . $charAttr . '"'
+                . ' data-emoji-name="' . $name . '" title="' . $name . '"'
+                . ' loading="lazy" draggable="false">';
+        }
+        return strtr($escaped, $pairs);
+    }
+}
+
+if (!function_exists('emoji_in_content')) {
+    /**
+     * 把已渲染的富文本 HTML 正文里的表情字符换成内联图片（带中文名 title）。
+     * 只处理标签之间的文本节点，跳过标签本身，避免把 href / alt 等属性里的字符误替换成 <img>。
+     * 用于帖子正文 / 回复 / 楼中楼等展示：入库存的是原始字符，展示时统一渲染成 static/emoji 图片，
+     * 与编辑器所见保持一致，并在鼠标悬停时显示中文名。
+     */
+    function emoji_in_content(string $html): string
+    {
+        if ($html === '') {
+            return $html;
+        }
+        if (strpos($html, '<') === false) {
+            return emoji_inline($html);
+        }
+        $out = preg_replace_callback('/(<[^>]*>)|([^<]+)/s', static function (array $m): string {
+            if (!empty($m[1])) {
+                return $m[1]; // HTML 标签：原样保留
+            }
+            return emoji_inline($m[2] ?? ''); // 文本节点：替换表情字符
+        }, $html);
+        return $out === null ? $html : $out;
+    }
+}
+
+if (!function_exists('chat_content_html')) {
+    /**
+     * 聊天内容渲染（前台 / 后台统一）：先转义，再把图片 Markdown 转成缩略图，最后把表情字符换成带中文名的内联图片。
+     * 返回已安全的 HTML；换行交由调用处按需 nl2br。
+     */
+    function chat_content_html(string $raw): string
+    {
+        $safe = h($raw);
+        $html = preg_replace_callback(
+            '/!\[([^\]]*)\]\((https?:\/\/[^\s)]+\.(?:png|jpe?g|gif|webp|bmp))\)/i',
+            static fn(array $m): string => '<a href="' . h($m[2]) . '" target="_blank" rel="noopener">'
+                . '<img class="cb-chat__img" src="' . h($m[2]) . '" alt="' . h($m[1]) . '" loading="lazy"></a>',
+            $safe
+        ) ?? $safe;
+        return emoji_inline($html);
+    }
+}
+
+if (!function_exists('emoji_js_data')) {
+    /**
+     * 给前端脚本用的表情清单：[[字符, 图片地址, 中文名], ...]（长的字符在前）
+     */
+    function emoji_js_data(): array
+    {
+        $out = [];
+        foreach (emoji_map() as $char => $meta) {
+            $out[] = [$char, emoji_url($meta['file']), $meta['name']];
+        }
+        return $out;
+    }
+}
+
 if (!function_exists('highlight_keyword')) {
     /**
      * 搜索结果关键词高亮：先转义，再插入 <mark>
@@ -449,19 +704,62 @@ if (!function_exists('imgpick_field')) {
         $align = (string)($opt['align'] ?? 'left');
         $html = '<div class="cb-imgpick' . ($isImg ? ' has-image' : '') . '">'
             . '<input type="hidden" name="' . h($name) . '" value="' . h($value) . '">'
-            . '<div class="cb-imgpick-box" data-imgpick>'
+            . '<div class="cb-imgpick-box" data-imgpick title="' . L('点击选择图片') . '">'
             . '<img class="cb-imgpick-img" src="' . ($isImg ? h($value) : '') . '"' . ($isImg ? '' : ' hidden') . ' alt="">'
-            . '<span class="cb-imgpick-plus"' . ($isImg ? ' hidden' : '') . '>+</span>'
-            . '<button class="cb-imgpick-more" type="button" data-imgpick-more' . ($isImg ? '' : ' hidden') . '>⋯</button>'
+            . '<span class="cb-imgpick-empty"' . ($isImg ? ' hidden' : '') . '>'
+            . '<span class="cb-imgpick-plus" aria-hidden="true">+</span>'
+            . '<span class="cb-imgpick-label">' . L('选择图片') . '</span>'
+            . '</span>'
+            . '<button class="cb-imgpick-more" type="button" data-imgpick-more title="' . L('更换或删除') . '"' . ($isImg ? '' : ' hidden') . '>⋯</button>'
             . '</div>'
+            . '<div class="cb-imgpick-hint">' . L('支持本地上传 · 附件库 · 图片链接') . '</div>'
             . '<input class="cb-imgpick-file" type="file" accept="image/*">'
             . '<div class="cb-imgpick-pop' . ($align === 'right' ? ' align-right' : '') . '">'
-            . '<button type="button" data-imgpick-act="upload">' . L('上传') . '</button>'
-            . '<button type="button" data-imgpick-act="library">' . L('附件库') . '</button>'
-            . '<button type="button" data-imgpick-act="link">' . L('链接') . '</button>'
+            . '<div class="cb-imgpick-pop-title">' . L('选择图片来源') . '</div>'
+            . '<button type="button" data-imgpick-act="upload">' . L('上传') . ' · ' . L('从本地上传图片') . '</button>'
+            . '<button type="button" data-imgpick-act="library">' . L('附件库') . ' · ' . L('从已上传文件中选择') . '</button>'
+            . '<button type="button" data-imgpick-act="link">' . L('链接') . ' · ' . L('粘贴图片网址') . '</button>'
             . ($isImg ? '<button type="button" class="danger" data-imgpick-act="clear">' . L('删除') . '</button>' : '')
             . '</div></div>';
         return $html;
+    }
+}
+
+if (!function_exists('circle_icon_url')) {
+    /**
+     * 校验圈子图标地址：本地 data/uploads 下文件已不存在时返回空串，页面回退为文字头像，避免裂图
+     */
+    function circle_icon_url(string $icon): string
+    {
+        $icon = trim($icon);
+        if ($icon === '' || !preg_match('#^(https?://|/)#i', $icon)) {
+            return '';
+        }
+        $path = (string)(parse_url($icon, PHP_URL_PATH) ?? '');
+        $pos = strpos($path, '/data/uploads/');
+        if ($pos === false) {
+            // 非站内上传目录（外链、静态图等）交给浏览器加载
+            return $icon;
+        }
+        if (preg_match('#^https?://#i', $icon)) {
+            $host = strtolower((string)(parse_url($icon, PHP_URL_HOST) ?? ''));
+            $selfHosts = [];
+            foreach ([site_base(), (string)config('site_url', ''), isset($_SERVER['HTTP_HOST']) ? 'http://' . $_SERVER['HTTP_HOST'] : ''] as $u) {
+                $h = strtolower((string)(parse_url($u, PHP_URL_HOST) ?? ''));
+                if ($h !== '') {
+                    $selfHosts[$h] = true;
+                }
+            }
+            if ($host !== '' && $selfHosts && !isset($selfHosts[$host])) {
+                return $icon;
+            }
+        }
+        $rel = rawurldecode(substr($path, $pos + strlen('/data/uploads/')));
+        $rel = str_replace(['..', "\0", '\\'], '', ltrim($rel, '/'));
+        if ($rel === '' || !is_file(CB_UPLOAD . '/' . $rel)) {
+            return '';
+        }
+        return $icon;
     }
 }
 

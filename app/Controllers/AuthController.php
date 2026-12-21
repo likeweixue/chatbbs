@@ -107,7 +107,7 @@ class AuthController extends BaseController
         if ((int)Settings::get('register_agreement', 0) && !Request::bool('agree_terms')) {
             $this->backWithErrors(['agree_terms' => '请先阅读并同意' . (string)Settings::get('register_agreement_title', '《用户协议》')]);
         }
-        if ((int)Settings::get('register_captcha', 1)) {
+        if (Security::captchaEnabled('register')) {
             if (!Security::checkCaptcha((string)Request::post('captcha', ''), 'register')) {
                 $this->backWithErrors(['captcha' => '验证码不正确']);
             }
@@ -132,6 +132,15 @@ class AuthController extends BaseController
             }
         }
         Currency::reward($id, 'register');
+
+        // 新用户注册自动发放新人优惠券（未配置则跳过）
+        try {
+            $newcomer = (int)Settings::get('shop_newcomer_coupon', 0);
+            if ($newcomer > 0) {
+                \App\Models\ShopCoupon::grant($newcomer, $id, 'newcomer');
+            }
+        } catch (\Throwable $e) {
+        }
 
         if ($needVerify) {
             $token = Security::randomToken(24);

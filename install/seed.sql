@@ -39,12 +39,9 @@ INSERT INTO `__PREFIX__menus` (`id`,`title`,`url`,`icon`,`target`,`parent_id`,`v
 (5,'标签','/tags','tag','_self',0,1,5),
 (6,'圈子','/circles','group','_self',0,1,6),
 (7,'商城','/shops','cart','_self',0,1,7),
-(8,'签到','/checkin','calendar','_self',0,1,8),
-(9,'聊天','/pm','mail','_self',0,1,9),
-(10,'通知','/notifications','bell','_self',0,1,10),
-(11,'用户中心','/user','user','_self',0,1,11),
 (12,'维基','/wiki','book','_self',0,1,12),
-(13,'博客','/blog','edit','_self',0,1,13);
+(13,'博客','/blog','edit','_self',0,1,13),
+(15,'排行榜','/rank','star','_self',0,1,11);
 
 -- 默认板块
 INSERT INTO `__PREFIX__forums` (`id`,`parent_id`,`name`,`slug`,`description`,`icon`,`color`,`type`,`sort_order`,`visible`) VALUES
@@ -67,3 +64,12 @@ INSERT INTO `__PREFIX__tags` (`id`,`name`,`slug`,`color`,`description`,`status`)
 -- 插件 / 主题占位
 INSERT INTO `__PREFIX__themes` (`id`,`name`,`slug`,`version`,`author`,`description`,`enabled`) VALUES
 (1,'默认主题','default','1.1.0','ChatBBS','默认主题：4px 圆角，支持经典 / 岛屿 / 单栏布局',1);
+
+-- 默认勋章（图标位于 static/images/medals/，GIF 动图带闪烁效果）
+INSERT INTO `__PREFIX__medals` (`id`,`name`,`image`,`description`,`sort_order`,`visible`,`is_default`) VALUES
+(1,'元老','/static/images/medals/yuanlao.gif','论坛资深元老，长期陪伴社区成长',1,1,1),
+(2,'活跃之星','/static/images/medals/huoyue.gif','积极参与讨论、带动社区氛围的活跃会员',2,1,1),
+(3,'精华','/static/images/medals/jinghua.gif','发布高质量精华内容，值得收藏',3,1,1),
+(4,'签到达人','/static/images/medals/qiandao.gif','坚持每日签到，风雨无阻',4,1,1),
+(5,'突出贡献','/static/images/medals/gongxian.gif','为论坛建设与内容做出突出贡献',5,1,1),
+(6,'管理员','/static/images/medals/guanliyuan.gif','论坛管理团队成员专用勋章',6,1,1);

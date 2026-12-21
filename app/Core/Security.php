@@ -308,14 +308,38 @@ class Security
     /**
      * 生成验证码
      */
+    /**
+     * 当前 PHP 环境是否支持图形验证码（需要 GD 扩展）
+     */
+    public static function captchaSupported(): bool
+    {
+        return extension_loaded('gd') && function_exists('imagecreatetruecolor') && function_exists('imagepng');
+    }
+
+    /**
+     * 指定场景是否需要验证码：后台开关开启 且 服务器已安装 GD 扩展
+     *
+     * GD 未安装时即使设置里开着也自动跳过校验，避免用户被卡在注册 / 登录页。
+     */
+    public static function captchaEnabled(string $scope = 'register'): bool
+    {
+        $key = $scope === 'admin' ? 'admin_captcha' : 'register_captcha';
+        return (int)Settings::get($key, 0) === 1 && self::captchaSupported();
+    }
+
+    /**
+     * 生成验证码
+     */
     public static function captcha(string $key = 'common'): void
     {
-        if (!extension_loaded('gd')) {
-            // 无 GD 时输出纯文本验证码图片替代（返回 4 位数字文本）
-            $code = (string)random_int(1000, 9999);
-            Session::set('captcha_' . $key, $code);
-            header('Content-Type: text/plain; charset=utf-8');
-            echo $code;
+        if (!self::captchaSupported()) {
+            // 未安装 GD：不生成验证码，也不把明文验证码直接输出到页面
+            Session::forget('captcha_' . $key);
+            header('Content-Type: image/svg+xml; charset=utf-8');
+            header('Cache-Control: no-store');
+            echo '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="36" viewBox="0 0 100 36">'
+                . '<rect width="100" height="36" rx="4" fill="#f5f7fa"/>'
+                . '<text x="50" y="22" text-anchor="middle" font-size="11" fill="#8a919f">未安装 GD 扩展</text></svg>';
             return;
         }
         $code = (string)random_int(1000, 9999);

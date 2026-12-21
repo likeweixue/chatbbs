@@ -49,22 +49,38 @@ class Content
     }
 
     /**
-     * 解析 @ 提及并发送通知
+     * 提取正文中被 @ 的用户名（去重）
+     *
+     * @return string[]
      */
-    public static function mentions(string $text, int $fromId, string $type, int $targetId, string $link): int
+    public static function mentionedNames(string $text): array
     {
         if (!preg_match_all('/@([a-zA-Z0-9_\x{4e00}-\x{9fa5}]{2,20})/u', $text, $m)) {
-            return 0;
+            return [];
         }
-        $names = array_unique($m[1]);
+        return array_values(array_unique($m[1]));
+    }
+
+    /**
+     * 解析 @ 提及并发送通知
+     *
+     * 编辑场景可传 $excludeNames（原文中已提及过的人），只对新增的提及发通知。
+     *
+     * @param string[] $excludeNames
+     */
+    public static function mentions(string $text, int $fromId, string $type, int $targetId, string $link, array $excludeNames = []): int
+    {
+        $names = self::mentionedNames($text);
+        if ($excludeNames) {
+            $names = array_values(array_diff($names, $excludeNames));
+        }
         $n = 0;
         foreach ($names as $name) {
             $user = Database::fetch('SELECT id FROM ' . Database::table('users') . ' WHERE username = ? OR nickname = ? LIMIT 1', [$name, $name]);
             if (!$user) {
                 continue;
             }
-            Notification::send((int)$user['id'], 'mention', '有人提到了你', mb_substr($text, 0, 80), $link, $fromId);
-            $n++;
+            $n += Notification::safe((int)$user['id'], 'mention', '有人提到了你', mb_substr($text, 0, 80), $link, $fromId) > 0 ? 1 : 0;
         }
         return $n;
     }

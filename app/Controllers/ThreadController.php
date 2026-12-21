@@ -56,43 +56,98 @@ class ThreadController extends BaseController
         if ($repliesHidden) {
             $page = 1;
         }
-        $result = Post::listByThread($id, $page, $perPage);
-        if ($repliesHidden) {
-            $result['items'] = array_values(array_filter($result['items'], static fn($p) => (int)($p['is_first'] ?? 0) === 1));
-            $result['total'] = count($result['items']);
-        }
-
-        // 楼中楼：取出本页各楼层的子回复（超出预览条数的部分由前端折叠）
+        /*
+         * 知乎式树形楼中楼：主题正文是唯一主体，所有回复以"评论流"挂在它下面，
+         * 且回复的回复会层层嵌套缩进（像知乎评论区）。所有外观主题共用同一份数据，
+         * 因此四个主题的展示形态天然一致。
+         *
+         * 实现：
+         *  - posts 只保留首楼（正文）；
+         *  - 首楼下一级是所有"顶层回复"（reply_to=0 或指向首楼）；
+         *  - 每条回复的 reply_to 指向另一条回复时，挂到那条回复的 children 下递归显示；
+         *  - 前端按树渲染，每层缩进，超出预览条数的顶层回复折叠。
+         */
         $replyPreview = max(1, (int)Settings::get('reply_preview_count', 5));
         $subposts = [];
-        $pageIds = array_values(array_filter(array_map('intval', array_column($result['items'], 'id'))));
-        if ($pageIds && !$repliesHidden) {
-            $in = implode(',', array_fill(0, count($pageIds), '?'));
-            $childRows = Database::fetchAll(
-                'SELECT p.*, u.nickname, u.avatar
-                 FROM ' . Database::table('posts') . ' p
+
+        // 首楼（正文楼层）：有的老帖没有 is_first 行，此时用 0 作为虚拟挂载点
+        $firstPost = Database::fetch(
+            'SELECT p.*, u.nickname, u.avatar, u.signature, u.level_id, u.cert_id, u.group_id,'
+            . ' u.threads AS user_threads, u.posts AS user_posts'
+            . ' FROM ' . Database::table('posts') . ' p
+             LEFT JOIN ' . Database::table('users') . ' u ON u.id = p.user_id
+             WHERE p.thread_id = ? AND p.status = 1 AND p.is_first = 1 ORDER BY p.id ASC LIMIT 1',
+            [$id]
+        );
+        $firstId = $firstPost ? (int)$firstPost['id'] : 0;
+
+        // 回复总数（不含首楼），用于分页
+        $replyTotal = (int)Database::value(
+            'SELECT COUNT(*) FROM ' . Database::table('posts')
+            . ' WHERE thread_id = ? AND status = 1 AND is_first = 0',
+            [$id], 0
+        );
+        $offset = ($page - 1) * $perPage;
+
+        // 知乎式评论流：一次取当前页的顶层回复 + 本帖全部回复，
+        // 在本地按 reply_to 组装成树（分页按顶层回复计，子回复随父显示不单独占页）。
+        $replyRows = [];
+        if (!$repliesHidden && $replyTotal > 0) {
+            $replyRows = Database::fetchAll(
+                'SELECT p.*, u.nickname, u.avatar, u.signature, u.level_id, u.cert_id, u.group_id,'
+                . ' u.threads AS user_threads, u.posts AS user_posts'
+                . ' FROM ' . Database::table('posts') . ' p
                  LEFT JOIN ' . Database::table('users') . ' u ON u.id = p.user_id
-                 WHERE p.thread_id = ? AND p.status = 1 AND p.reply_to IN (' . $in . ')
+                 WHERE p.thread_id = ? AND p.status = 1 AND p.is_first = 0
                  ORDER BY p.id ASC',
-                array_merge([$id], $pageIds)
+                [$id]
             );
-            $childIds = [];
-            foreach ($childRows as $row) {
-                $pid = (int)$row['reply_to'];
-                if (!isset($subposts[$pid])) {
-                    $subposts[$pid] = [];
-                }
-                $subposts[$pid][] = $row;
-                $childIds[] = (int)$row['id'];
-            }
-            // 子回复只 nested 显示，不再重复出现在楼层列表中
-            if ($childIds) {
-                $result['items'] = array_values(array_filter(
-                    $result['items'],
-                    static fn($p) => !in_array((int)$p['id'], $childIds, true)
-                ));
-            }
         }
+
+        // 构建 id => 昵称 映射：用于"回复 @某某"（层间显示被回复者）
+        $nameById = [];
+        $allNames = Database::fetchAll(
+            'SELECT p.id, COALESCE(NULLIF(u.nickname, \'\'), p.username) AS nm'
+            . ' FROM ' . Database::table('posts') . ' p
+             LEFT JOIN ' . Database::table('users') . ' u ON u.id = p.user_id
+             WHERE p.thread_id = ?',
+            [$id]
+        );
+        foreach ($allNames as $nr) {
+            $nameById[(int)$nr['id']] = (string)($nr['nm'] ?? '');
+        }
+
+        // 首楼缺失时（老帖正文只在 threads 表）：构造一个虚拟首楼
+        if (!$firstPost) {
+            $firstPost = [
+                'id' => 0,
+                'is_first' => 1,
+                'user_id' => (int)$thread['user_id'],
+                'username' => (string)$thread['username'],
+                'content' => (string)$thread['content'],
+                'content_text' => (string)($thread['content_text'] ?? ''),
+                'anonymous' => (int)($thread['anonymous'] ?? 0),
+                'floor' => 1,
+                'likes' => 0,
+                'created_at' => (string)$thread['created_at'],
+                'nickname' => (string)($thread['user']['nickname'] ?? $thread['username']),
+                'avatar' => (string)($thread['user']['avatar'] ?? ''),
+            ];
+            $firstId = 0;
+        }
+
+        // 组装树形评论（回复的回复嵌套在父节点下，层层缩进）
+        $tree = self::buildReplyTree($replyRows, $firstId, $nameById);
+        $subposts[$firstId] = $tree;
+
+        // 顶层评论数（用于分页与折叠），子回复不计入
+        $topCount = count($tree);
+        $result = [
+            'items' => [$firstPost],
+            'total' => $topCount,
+            'page' => $page,
+            'per_page' => $perPage,
+        ];
 
         // 统计在线时长 / 活跃
         if ($user) {
@@ -105,7 +160,14 @@ class ThreadController extends BaseController
         if ($user) {
             $liked = Like::has((int)$user['id'], 'thread', $id);
             $recommend = Recommend::exists((int)$user['id'], $id);
-            $likedPosts = Like::likedIds((int)$user['id'], 'post', array_column($result['items'], 'id'));
+            // 楼中楼也要能点赞：把所有回复 id 一起查点赞状态
+            $allPostIds = array_column($result['items'], 'id');
+            foreach ($subposts as $subs) {
+                foreach ($subs as $sp) {
+                    $allPostIds[] = (int)$sp['id'];
+                }
+            }
+            $likedPosts = Like::likedIds((int)$user['id'], 'post', $allPostIds);
         } else {
             $likedPosts = [];
         }
@@ -130,6 +192,7 @@ class ThreadController extends BaseController
             'thread' => $thread,
             'posts' => $result['items'],
             'subposts' => $subposts,
+            'first_post_present' => $firstId > 0,
             'replies_hidden' => $repliesHidden,
             'reply_preview' => $replyPreview,
             // 帖子页侧边栏只保留「发布主题 + 目录」
@@ -139,7 +202,8 @@ class ThreadController extends BaseController
             'liked_posts' => $likedPosts,
             'recommend' => $recommend,
             'total' => $result['total'],
-            'pager' => $repliesHidden ? '' : View::paginate($result['total'], $perPage, $page, url('thread/' . $id)),
+            // 知乎式评论流一次加载全部回复，靠"展开其余 N 条"折叠，不再按楼层翻页
+            'pager' => '',
             'can_reply' => $user && (int)$thread['is_closed'] === 0 && Forum::canPost($forum, $user),
             'is_moderator' => \App\Core\Auth::isAdmin() || ($forum && Forum::isModerator($forum, $user)),
             'stats' => Stats::forum(),
@@ -147,6 +211,56 @@ class ThreadController extends BaseController
             'new_users' => \App\Models\User::newest(8),
             'latest_threads' => Thread::latest(8),
         ]);
+    }
+
+    /**
+     * 把扁平的回复列表组装成知乎式评论树
+     *
+     * 规则：
+     *  - reply_to 指向首楼 / 0 / 不存在的回复 → 顶层评论
+     *  - reply_to 指向另一条回复 → 挂到该回复的 children 下（层层嵌套）
+     *  - 防御脏数据成环：只挂到 id 更小的节点（回复总是回更早的层）
+     *
+     * @param array $rows     回复行（含 id / reply_to / reply_to_name）
+     * @param int   $firstId  首楼 id（0 表示虚拟首楼）
+     * @param array $nameById id => 昵称
+     * @return array 树形结构，每个节点带 children[] 和可选的 _parent
+     */
+    private static function buildReplyTree(array $rows, int $firstId, array $nameById): array
+    {
+        // 先建 parent => [子节点...] 映射（按 id 升序，保证父先于子）
+        usort($rows, static fn($a, $b): int => (int)$a['id'] <=> (int)$b['id']);
+        $childrenOf = [];
+        $topRows = [];
+        foreach ($rows as $row) {
+            $id = (int)$row['id'];
+            $parentId = (int)($row['reply_to'] ?? 0);
+            // 只有指向"更早存在的回复"才算有效嵌套，防环
+            if ($parentId > 0 && $parentId !== $firstId && $parentId < $id) {
+                $row['_parent'] = [
+                    'id' => $parentId,
+                    'name' => (string)($nameById[$parentId] ?? ($row['reply_to_name'] ?? '')),
+                ];
+                $childrenOf[$parentId][] = $row;
+            } else {
+                $topRows[] = $row;
+            }
+        }
+        // 递归挂载：children 里的节点继续带自己的 children
+        $attach = function (array $node) use (&$attach, $childrenOf): array {
+            $id = (int)$node['id'];
+            $kids = $childrenOf[$id] ?? [];
+            $node['children'] = [];
+            foreach ($kids as $kid) {
+                $node['children'][] = $attach($kid);
+            }
+            return $node;
+        };
+        $tree = [];
+        foreach ($topRows as $top) {
+            $tree[] = $attach($top);
+        }
+        return $tree;
     }
 
     /**
@@ -293,9 +407,11 @@ class ThreadController extends BaseController
             'announce' => Request::bool('announce') ? 1 : 0,
             'thread' => null,
             'draft' => $draft,
-            'tags' => Tag::all(50),
+            'tags' => Tag::all(50, \App\Core\Auth::isAdmin()),
+            'admin_only_tags' => \App\Core\Auth::isAdmin() ? [] : Tag::adminOnlyNames(),
             'max_tags' => (int)Settings::get('max_tags', 5),
-            'allow_user_tag' => (int)Settings::get('allow_user_tag', 0),
+            'allow_user_tag' => (int)Settings::get('allow_user_tag', 1),
+            'available_marks' => Thread::forumMarks($forumId, $user),
             'stats' => Stats::forum(),
             'hot_tags' => Tag::hot(15),
             'new_users' => \App\Models\User::newest(8),
@@ -340,10 +456,17 @@ class ThreadController extends BaseController
         }
 
         $tagNames = array_filter(array_map('trim', explode(',', (string)Request::post('tags', ''))));
-        $allowCreateTag = (int)Settings::get('allow_user_tag', 0) === 1 || \App\Core\Auth::isAdmin();
-        $tagIds = Tag::resolve(array_slice($tagNames, 0, (int)Settings::get('max_tags', 5)), $allowCreateTag);
+        $allowCreateTag = (int)Settings::get('allow_user_tag', 1) === 1 || \App\Core\Auth::isAdmin();
+        $tagIds = Tag::resolve(array_slice($tagNames, 0, (int)Settings::get('max_tags', 5)), $allowCreateTag, \App\Core\Auth::isAdmin());
+
+        // 帖子标记：必须在版块允许范围内且用户组可用，防伪造
+        $markId = Request::int('mark_id', 0);
+        if ($markId > 0 && !Thread::validMarkForForum($markId, $forumId, $user)) {
+            $markId = 0;
+        }
 
         $id = Thread::create([
+            'mark_id' => $markId,
             'forum_id' => $forumId,
             'user_id' => (int)$user['id'],
             'username' => (string)$user['username'],
@@ -361,6 +484,21 @@ class ThreadController extends BaseController
         Thread::setTags($id, $tagIds);
         Content::bindAttachments($html, $id, (int)$user['id']);
         Database::delete('drafts', 'user_id = ? AND thread_id = 0 AND forum_id = ?', ['uid' => (int)$user['id'], 'fid' => $forumId]);
+
+        // @ 提及通知（待审核内容先不发，审核通过后再发，避免通知点进去看不到）
+        if ($status === 1) {
+            Content::mentions($text, (int)$user['id'], 'thread', $id, url('thread/' . $id));
+        } else {
+            // 待审核主题：通知管理员及时处理，避免帖子卡在审核队列没人知道
+            $authorName = trim((string)($user['nickname'] ?? '')) !== '' ? (string)$user['nickname'] : (string)$user['username'];
+            Notification::notifyAdmins(
+                'audit',
+                '有新的帖子待审核',
+                mb_substr($title, 0, 60) . ' · ' . $authorName,
+                admin_url('threads?status=0'),
+                (int)$user['id']
+            );
+        }
 
         Currency::reward((int)$user['id'], 'thread');
         Level::addExp((int)$user['id'], Level::EXP_THREAD);
@@ -401,9 +539,11 @@ class ThreadController extends BaseController
             'forum_id' => (int)$thread['forum_id'],
             'thread' => $thread,
             'current_tags' => $currentTags,
-            'tags' => Tag::all(50),
+            'tags' => Tag::all(50, \App\Core\Auth::isAdmin()),
+            'admin_only_tags' => \App\Core\Auth::isAdmin() ? [] : Tag::adminOnlyNames(),
             'max_tags' => (int)Settings::get('max_tags', 5),
-            'allow_user_tag' => (int)Settings::get('allow_user_tag', 0),
+            'allow_user_tag' => (int)Settings::get('allow_user_tag', 1),
+            'available_marks' => Thread::forumMarks((int)$thread['forum_id'], $user),
             'stats' => Stats::forum(),
             'hot_tags' => Tag::hot(15),
             'new_users' => \App\Models\User::newest(8),
@@ -435,8 +575,14 @@ class ThreadController extends BaseController
         $forumId = Request::int('forum_id', (int)$thread['forum_id']);
         $forum = Forum::find($forumId);
         $forceAnon = $forum && (int)($forum['force_anonymous'] ?? 0) === 1;
+        // 帖子标记：沿用已有标记，提交的值必须在版块允许范围内且用户组可用
+        $markId = Request::int('mark_id', (int)($thread['mark_id'] ?? 0));
+        if ($markId > 0 && !Thread::validMarkForForum($markId, $forumId, $user)) {
+            $markId = (int)($thread['mark_id'] ?? 0);
+        }
         $base = [
             'title' => $title,
+            'mark_id' => $markId,
             'anonymous' => ($forceAnon || Request::bool('anonymous')) ? 1 : 0,
             'content' => Content::renderMentions(Content::highlight(Content::lazyImages($html))),
             'content_text' => $text,
@@ -461,11 +607,23 @@ class ThreadController extends BaseController
         ], 'thread_id = ? AND is_first = 1', ['tid' => $id]);
 
         $tagNames = array_filter(array_map('trim', explode(',', (string)Request::post('tags', ''))));
-        $allowCreateTag = (int)Settings::get('allow_user_tag', 0) === 1 || \App\Core\Auth::isAdmin();
-        $tagIds = Tag::resolve(array_slice($tagNames, 0, (int)Settings::get('max_tags', 5)), $allowCreateTag);
+        $allowCreateTag = (int)Settings::get('allow_user_tag', 1) === 1 || \App\Core\Auth::isAdmin();
+        $tagIds = Tag::resolve(array_slice($tagNames, 0, (int)Settings::get('max_tags', 5)), $allowCreateTag, \App\Core\Auth::isAdmin());
         Thread::setTags($id, $tagIds);
         Content::bindAttachments($html, $id, (int)$user['id']);
         Database::delete('drafts', 'user_id = ? AND thread_id = ?', ['uid' => (int)$user['id'], 'tid' => $id]);
+
+        // @ 提及通知：只对本次新增的提及发，避免每次编辑都重复打扰
+        if ((int)$thread['status'] === 1) {
+            Content::mentions(
+                $text,
+                (int)$user['id'],
+                'thread',
+                $id,
+                url('thread/' . $id),
+                Content::mentionedNames((string)($thread['content_text'] ?? ''))
+            );
+        }
 
         Session::flash('success', '已保存');
         \redirect('thread/' . $id);
@@ -571,6 +729,32 @@ class ThreadController extends BaseController
         // 违禁词：命中即禁止发布
         self::guardForbidden($text);
         $status = (int)Settings::get('thread_audit', 0) ? 0 : 1;
+
+        // 楼中楼：reply_to 可能指向主楼层，也可能指向另一条子回复（对回复的回复）
+        $replyTo = max(0, Request::int('reply_to'));
+        $replyRoot = 0;
+        $replyToName = '';
+        if ($replyTo > 0) {
+            $target = Post::find($replyTo);
+            if (!$target || (int)$target['thread_id'] !== $id || (int)$target['status'] === 2) {
+                $replyTo = 0;
+            } else {
+                // 目标本身就是子回复时，取它所属的主楼层作为折叠挂载点
+                $targetRoot = (int)($target['reply_root'] ?? 0);
+                if ($targetRoot > 0) {
+                    $replyRoot = $targetRoot;
+                } elseif ((int)$target['reply_to'] > 0) {
+                    $replyRoot = (int)$target['reply_to'];
+                } elseif ((int)($target['is_first'] ?? 0) === 0) {
+                    $replyRoot = (int)$target['id'];
+                }
+                $targetName = trim((string)($target['nickname'] ?? '')) !== ''
+                    ? (string)$target['nickname']
+                    : (string)($target['username'] ?? '');
+                $replyToName = mb_substr($targetName, 0, 80);
+            }
+        }
+
         $postId = Post::create([
             'thread_id' => $id,
             'user_id' => (int)$user['id'],
@@ -579,20 +763,46 @@ class ThreadController extends BaseController
             'content_text' => $text,
             'status' => $status,
             'anonymous' => ((int)($forum['force_anonymous'] ?? 0) === 1 || Request::bool('anonymous')) ? 1 : 0,
-            'reply_to' => Request::int('reply_to'),
+            'reply_to' => $replyTo,
+            'reply_root' => $replyRoot,
+            'reply_to_name' => $replyToName,
         ] + self::mdFields('posts', $md, $format));
 
-        Content::mentions($text, (int)$user['id'], 'post', $postId, url('thread/' . $id . '#post-' . $postId));
-        if ((int)$thread['user_id'] !== (int)$user['id']) {
-            Notification::send((int)$thread['user_id'], 'reply', '你的帖子有了新回复',
-                mb_substr($text, 0, 60), url('thread/' . $id . '#post-' . $postId), (int)$user['id']);
-        }
-        if (Request::int('reply_to') > 0) {
-            $p = Post::find(Request::int('reply_to'));
-            if ($p) {
-                Notification::send((int)$p['user_id'], 'reply', '有人回复了你的楼层',
-                    mb_substr($text, 0, 60), url('thread/' . $id . '#post-' . $postId), (int)$user['id']);
+        $postLink = url('thread/' . $id . '#post-' . $postId);
+        // 待审核回复不通知任何人（点进去看不到内容）
+        if ($status === 1) {
+            Content::mentions($text, (int)$user['id'], 'post', $postId, $postLink);
+            $notified = [];
+            if ((int)$thread['user_id'] !== (int)$user['id']) {
+                Notification::safe((int)$thread['user_id'], 'reply', '你的帖子有了新回复',
+                    mb_substr($text, 0, 60), $postLink, (int)$user['id']);
+                $notified[(int)$thread['user_id']] = true;
             }
+            if ($replyTo > 0) {
+                $p = Post::find($replyTo);
+                // 楼层作者就是帖主时不重复发第二条
+                if ($p && !isset($notified[(int)$p['user_id']])) {
+                    $isSubReply = $replyRoot > 0;
+                    Notification::safe(
+                        (int)$p['user_id'],
+                        'reply',
+                        $isSubReply ? '有人回复了你的评论' : '有人回复了你的楼层',
+                        mb_substr($text, 0, 60),
+                        $postLink,
+                        (int)$user['id']
+                    );
+                }
+            }
+        } else {
+            // 待审核回复：通知管理员处理
+            $authorName = trim((string)($user['nickname'] ?? '')) !== '' ? (string)$user['nickname'] : (string)$user['username'];
+            Notification::notifyAdmins(
+                'audit',
+                '有新的回复待审核',
+                mb_substr($text, 0, 60) . ' · ' . $authorName . ' · ' . mb_substr((string)$thread['title'], 0, 30),
+                admin_url('posts'),
+                (int)$user['id']
+            );
         }
 
         Currency::reward((int)$user['id'], 'post');
@@ -623,18 +833,22 @@ class ThreadController extends BaseController
         if ((int)$thread['user_id'] !== (int)$user['id'] && !\App\Core\Auth::isAdmin()) {
             $this->fail('无权删除');
         }
-        Thread::softDelete($id);
+        // 一律软删除（进回收站），只有后台回收站的「彻底删除」才物理删除
+        Thread::softDelete($id, (int)$user['id']);
         Stats::clearCache();
         // 帖子已删除（移入回收站），非 Ajax 提交时跳回首页（否则会停在已失效的详情页）
         if (!Request::isAjax()) {
-            Session::flash('success', '已移入回收站');
-            \redirect('');
+            Session::flash('success', '已移入回收站，可在回收站恢复');
+            \redirect('trash');
         }
         $this->success(null, '已移入回收站');
     }
 
     /**
-     * 回收站：列出已删除（status = 2）的帖子，可在前台恢复
+     * 回收站：列出已删除（status = 2）的帖子
+     *
+     * 普通用户只看到"自己删的"（deleted_by = 自己），管理员/版主处理的内容
+     * 只有管理员/版主能看到并可恢复，避免作者把管理员下架的帖子一键恢复上线。
      */
     public function trash(): string
     {
@@ -645,23 +859,47 @@ class ThreadController extends BaseController
         $where = 't.status = 2';
         $params = [];
         if (!$isMod) {
+            // 只列出自己删的：deleted_by = 本人（结构未升级时退化为 user_id = 本人）
             $where .= ' AND t.user_id = ?';
             $params[] = (int)$user['id'];
+            if (\App\Core\Schema::hasColumn('threads', 'deleted_by')) {
+                $where .= ' AND (t.deleted_by = 0 OR t.deleted_by = ?)';
+                $params[] = (int)$user['id'];
+            }
         }
         if ($forumId > 0) {
             $where .= ' AND t.forum_id = ?';
             $params[] = $forumId;
         }
         $rows = Database::fetchAll(
-            'SELECT t.id, t.title, t.forum_id, t.user_id, t.username, t.created_at, f.name AS forum_name'
+            'SELECT t.id, t.title, t.forum_id, t.user_id, t.username, t.created_at,'
+            . ' t.deleted_by, t.deleted_at, f.name AS forum_name'
             . ' FROM ' . Database::table('threads') . ' t'
             . ' LEFT JOIN ' . Database::table('forums') . ' f ON f.id = t.forum_id'
             . ' WHERE ' . $where . ' ORDER BY t.id DESC LIMIT 200',
             $params
         );
+
+        // 回复回收站：本人在帖子里被删的楼层（进回收站的），可自助恢复
+        $postWhere = 'p.status = 2 AND p.is_first = 0 AND p.user_id = ?';
+        $postParams = [(int)$user['id']];
+        if (\App\Core\Schema::hasColumn('posts', 'deleted_by')) {
+            $postWhere .= ' AND (p.deleted_by = 0 OR p.deleted_by = ?)';
+            $postParams[] = (int)$user['id'];
+        }
+        $posts = Database::fetchAll(
+            'SELECT p.id, p.thread_id, p.content_text, p.created_at, p.deleted_at,'
+            . ' t.title AS thread_title'
+            . ' FROM ' . Database::table('posts') . ' p'
+            . ' LEFT JOIN ' . Database::table('threads') . ' t ON t.id = p.thread_id'
+            . ' WHERE ' . $postWhere . ' ORDER BY p.id DESC LIMIT 200',
+            $postParams
+        );
+
         return $this->render('thread/trash', [
             'title' => L('回收站'),
             'threads' => $rows,
+            'posts' => $posts,
             'is_moderator' => $isMod,
         ]);
     }
@@ -671,19 +909,49 @@ class ThreadController extends BaseController
         $this->requireLogin();
         $thread = Thread::find($id);
         if (!$thread || (int)$thread['status'] !== 2) {
-            $this->fail('帖子不存在');
+            $this->fail('帖子不存在或不在回收站');
         }
         $user = $this->user();
-        if ((int)$thread['user_id'] !== (int)$user['id'] && !\App\Core\Auth::isModerator()) {
-            $this->fail('无权恢复');
+        $isStaff = \App\Core\Auth::isModerator();
+        // 关键：管理员处理的内容，作者不能自己恢复
+        if (!Thread::canRestoreBy($thread, (int)$user['id'], $isStaff)) {
+            $this->fail('该帖子是管理员处理的，需要联系管理员恢复');
         }
-        Thread::update($id, ['status' => 1]);
+        Thread::restore($id);
         Stats::clearCache();
         if (!Request::isAjax()) {
             Session::flash('success', '已恢复');
             \redirect('trash');
         }
         $this->success(null, '已恢复');
+    }
+
+    /**
+     * 回收站：恢复自己被删的回复
+     */
+    public function trashRestorePost(int $id): void
+    {
+        $this->requireLogin();
+        $post = Post::find($id);
+        if (!$post || (int)$post['status'] !== 2) {
+            $this->fail('回复不存在或不在回收站');
+        }
+        $user = $this->user();
+        $isStaff = \App\Core\Auth::isModerator();
+        if (!Post::canRestoreBy($post, (int)$user['id'], $isStaff)) {
+            $this->fail('该回复是管理员处理的，需要联系管理员恢复');
+        }
+        // 主题本身还在回收站时不允许单独恢复楼层
+        $thread = Thread::find((int)$post['thread_id']);
+        if (!$thread || (int)$thread['status'] === 2) {
+            $this->fail('原帖已删除，无法恢复该回复');
+        }
+        Post::restore($id);
+        if (!Request::isAjax()) {
+            Session::flash('success', '回复已恢复');
+            \redirect('trash');
+        }
+        $this->success(null, '回复已恢复');
     }
 
     /** 购买帖子付费面板 */
@@ -730,6 +998,19 @@ class ThreadController extends BaseController
                 'created_at' => date('Y-m-d H:i:s'),
             ]);
             $pdo->commit();
+            // 作者分成（与付费附件一致：90%）+ 站内通知
+            $authorId = (int)$thread['user_id'];
+            if ($authorId > 0) {
+                Currency::change($authorId, $price * 0.9, 'other', '帖子付费内容售出：' . mb_substr((string)$thread['title'], 0, 60), $id);
+                Notification::safe(
+                    $authorId,
+                    'purchase',
+                    '你的付费内容被购买',
+                    '「' . mb_substr((string)$thread['title'], 0, 50) . '」被购买，收入 ' . money($price * 0.9),
+                    url('thread/' . $id),
+                    (int)$user['id']
+                );
+            }
         } catch (\Throwable $e) {
             $pdo->rollBack();
             $this->back($e->getMessage() ?: '购买失败');
@@ -752,27 +1033,111 @@ class ThreadController extends BaseController
         if (!$isOwner && !$isThreadOwner && !\App\Core\Auth::isAdmin()) {
             $this->fail('无权删除');
         }
+        // 一律软删除（进回收站）；首楼删除等价于整帖进回收站
         if ((int)$post['is_first'] === 1) {
-            Post::softDelete($id);
-            Thread::softDelete((int)$post['thread_id']);
-            $back = '';
+            Post::softDelete($id, (int)$user['id']);
+            Thread::softDelete((int)$post['thread_id'], (int)$user['id']);
+            $back = 'trash';
         } else {
-            Post::softDelete($id);
+            Post::softDelete($id, (int)$user['id']);
             $back = 'thread/' . (int)$post['thread_id'];
         }
+        Stats::clearCache();
         if (!Request::isAjax()) {
-            Session::flash('success', '已删除');
+            Session::flash('success', '已移入回收站');
             \redirect($back);
         }
-        $this->success(null, '已删除');
+        $this->success(null, '已移入回收站');
     }
 
+    /**
+     * 举报主题：POST /thread/{id}/report
+     */
     public function report(int $id): void
     {
+        $this->doReport('thread', $id);
+    }
+
+    /**
+     * 举报楼层 / 楼中楼子回复：POST /post/{id}/report
+     */
+    public function reportPost(int $id): void
+    {
+        $this->doReport('post', $id);
+    }
+
+    /**
+     * 举报用户：POST /user/{id}/report
+     */
+    public function reportUser(int $id): void
+    {
+        $this->doReport('user', $id);
+    }
+
+    /**
+     * 举报说说：POST /say/{id}/report
+     */
+    public function reportSay(int $id): void
+    {
+        $this->doReport('say', $id);
+    }
+
+    /**
+     * 提交举报的统一实现
+     *
+     * 只接受 thread / post 两种类型（由调用方写死），避免前端随便传 target_type 污染举报表。
+     */
+    private function doReport(string $type, int $id): void
+    {
         $this->requireLogin();
-        $type = (string)Request::post('type', 'thread');
-        $reason = (string)Request::post('reason', '');
-        \App\Models\Report::create((int)$this->userId(), $type, $id, $reason, (string)Request::post('detail', ''));
+        $reason = trim((string)Request::post('reason', ''));
+        if ($reason === '') {
+            $this->fail('请选择举报原因');
+        }
+        $uid = (int)$this->userId();
+
+        if ($type === 'thread') {
+            $target = Thread::find($id);
+            if (!$target || (int)$target['status'] === 2) {
+                $this->fail('帖子不存在或已删除');
+            }
+            if ((int)$target['user_id'] === $uid) {
+                $this->fail('不能举报自己的帖子');
+            }
+        } elseif ($type === 'user') {
+            $target = \App\Models\User::find($id);
+            if (!$target) {
+                $this->fail('用户不存在');
+            }
+            if ((int)$id === $uid) {
+                $this->fail('不能举报自己');
+            }
+            // 只有"被举报人"是管理员/版主时不可举报，与举报人身份无关
+            if ((int)($target['is_admin'] ?? 0) === 1 || in_array((int)($target['group_id'] ?? 0), [1, 2], true)) {
+                $this->fail('该用户不可举报');
+            }
+        } elseif ($type === 'say') {
+            $target = \App\Models\Say::find($id);
+            if (!$target || (int)($target['status'] ?? 1) !== 1) {
+                $this->fail('说说不存在或已删除');
+            }
+            if ((int)$target['user_id'] === $uid) {
+                $this->fail('不能举报自己的说说');
+            }
+        } else {
+            $target = Post::find($id);
+            if (!$target || (int)$target['status'] === 2) {
+                $this->fail('回复不存在或已删除');
+            }
+            if ((int)$target['user_id'] === $uid) {
+                $this->fail('不能举报自己的回复');
+            }
+        }
+
+        $rid = \App\Models\Report::create($uid, $type, $id, $reason, (string)Request::post('detail', ''));
+        if ($rid === 0) {
+            $this->fail('你已经举报过了，管理员正在处理');
+        }
         $this->success(null, '举报已提交，感谢你的反馈');
     }
 

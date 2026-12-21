@@ -27,6 +27,12 @@ $aboutText = trim((string)config('about_text', ''));
 $aboutTeam = trim((string)config('about_team', ''));
 $sidebarClass = trim((string)($sidebar_class ?? ''));
 $sidebarTools = !empty($sidebar_tools);
+// 排行榜卡片：后台开关控制，老站点未在侧栏模块里保存 rank 时自动补上
+$rankCfg = \App\Services\Leaderboard::settings();
+$rankTop = ($rankCfg['enable'] && $rankCfg['sidebar']) ? \App\Services\Leaderboard::rows('overall', 5)['rows'] : [];
+if ($rankCfg['enable'] && $rankCfg['sidebar'] && !in_array('rank', $mods, true)) {
+    $mods[] = 'rank';
+}
 ?>
 <?php
 // 发帖 / 编辑页：侧栏按钮改为「提交当前表单」，不再跳转到新建页丢内容
@@ -155,6 +161,21 @@ $editingPage = (string)($editing_page ?? '');
         </div>
       </div>
 
+    <?php elseif ($mod === 'rank' && $rankTop): ?>
+      <div class="cb-card cb-rank-side">
+        <div class="cb-card__header"><?= L('排行榜') ?><a class="more" href="<?= h(url('rank')) ?>"><?= L('完整榜单') ?> →</a></div>
+        <div class="cb-card__body">
+          <?php foreach ($rankTop as $rk): ?>
+            <a class="cb-rank-side__row" href="<?= h(url('user/' . (int)$rk['id'])) ?>">
+              <span class="cb-rank-side__no<?= (int)$rk['rank'] <= 3 ? ' top' : '' ?>"><?= (int)$rk['rank'] ?></span>
+              <img class="cb-avatar" style="width:26px;height:26px" src="<?= h(avatar_url($rk)) ?>" alt="">
+              <span class="cb-rank-side__name"><?= h((string)$rk['name']) ?></span>
+              <span class="cb-rank-side__score"><?= number_format((float)$rk['score'], 0) ?></span>
+            </a>
+          <?php endforeach; ?>
+        </div>
+      </div>
+
     <?php elseif ($mod === 'newest_users'): ?>
       <div class="cb-card">
         <div class="cb-card__header"><?= L('最新会员') ?></div>
@@ -162,7 +183,7 @@ $editingPage = (string)($editing_page ?? '');
           <div class="cb-user-list">
             <?php foreach ($newUsers as $u): ?>
               <a href="<?= h(url('user/' . $u['id'])) ?>" title="<?= h($u['nickname'] ?: $u['username']) ?>">
-                <img class="cb-avatar" style="width:38px;height:38px" src="<?= h(avatar_url($u)) ?>" alt="">
+                <img class="cb-avatar" src="<?= h(avatar_url($u)) ?>" alt="">
               </a>
             <?php endforeach; ?>
             <?php if (!$newUsers): ?><span class="text-sm text-muted"><?= L('暂无') ?></span><?php endif; ?>
@@ -199,7 +220,7 @@ $editingPage = (string)($editing_page ?? '');
 
     <?php elseif ($mod === 'links' && $links): ?>
       <div class="cb-card">
-        <div class="cb-card__header"><?= L('友情链接') ?></div>
+        <div class="cb-card__header"><?= L('友情链接') ?><a class="more" href="<?= h(url('friend-links')) ?>"><?= L('申请友链') ?></a></div>
         <div class="cb-card__body">
           <?php foreach ($links as $link):
             $parts = preg_split('/\s*\|\s*/', $link);

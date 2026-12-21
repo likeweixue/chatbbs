@@ -21,6 +21,10 @@ class Forum
         $map = [];
         $childrenOf = [];
         foreach ($all as $f) {
+            // 圈子专用隐藏板块只用于存放圈内帖子，不属于站点板块，不进入板块树 / 选项
+            if (self::isCircleForum($f)) {
+                continue;
+            }
             $id = (int)$f['id'];
             $f['children'] = [];
             $map[$id] = $f;
@@ -104,7 +108,18 @@ class Forum
 
     public static function boards(): array
     {
-        return Database::fetchAll('SELECT * FROM ' . Database::table('forums') . ' WHERE type = 2 ORDER BY sort_order, id');
+        $rows = Database::fetchAll(
+            'SELECT * FROM ' . Database::table('forums') . ' WHERE type = 2 ORDER BY sort_order, id'
+        );
+        return array_values(array_filter($rows, static fn(array $f): bool => !self::isCircleForum($f)));
+    }
+
+    /**
+     * 是否为圈子专用的隐藏板块（仅用于存放圈内帖子，不属于站点板块）
+     */
+    public static function isCircleForum(array $forum): bool
+    {
+        return str_starts_with((string)($forum['slug'] ?? ''), 'circle-');
     }
 
     /** 某个分区 / 板块的直接子级 */

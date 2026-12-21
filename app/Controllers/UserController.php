@@ -265,6 +265,14 @@ class UserController extends BaseController
             $this->backWithErrors(['confirm_password' => '两次输入不一致']);
         }
         User::update($uid, ['password' => password_hash($new, PASSWORD_DEFAULT)]);
+        // 账号安全提醒：密码变更记录到通知中心（登录后可见，便于发现异常改密）
+        Notification::safe(
+            $uid,
+            'security',
+            '你的登录密码已修改',
+            '修改时间：' . date('Y-m-d H:i:s') . '，IP：' . client_ip() . '。如非本人操作请立即联系管理员。',
+            url('user/settings?tab=password')
+        );
         Session::flash('success', '密码修改成功，请重新登录');
         Auth::logout();
         \redirect('login');

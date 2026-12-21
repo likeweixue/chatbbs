@@ -10,8 +10,10 @@ $showIdentity = is_admin();
 $anonAvatar = avatar_url(['avatar' => '']);
 $highlight = trim((string)($highlight ?? ''));
 $emptyText = (string)($empty_text ?? L('还没有内容，来发第一个帖子吧。'));
+// 仅首页帖子流 / 板块页启用实时刷新（这两处 LiveController 能还原相同查询条件）
+$liveList = !empty($live);
 ?>
-<div class="cb-thread-list<?= $cls ?>">
+<div class="cb-thread-list<?= $cls ?>"<?= $liveList ? ' data-live-list' : '' ?>>
   <?php if (!$threads): ?>
     <div class="cb-empty">
       <div class="icon"><?= cb_icon('inbox') ?></div>
@@ -19,7 +21,7 @@ $emptyText = (string)($empty_text ?? L('还没有内容，来发第一个帖子�
     </div>
   <?php elseif ($compact): ?>
     <?php foreach ($threads as $t): ?>
-      <article class="cb-trow">
+      <article class="cb-trow" data-thread-id="<?= (int)$t['id'] ?>">
         <?php $hideAuthor = !empty($t['is_anonymous']) && !$showIdentity; $hideLast = !empty($t['last_reply_hidden']) && !$showIdentity; ?>
         <?php if ($hideAuthor): ?>
           <span class="cb-trow__avatar"><img class="cb-avatar" src="<?= h($anonAvatar) ?>" alt=""></span>
@@ -54,14 +56,14 @@ $emptyText = (string)($empty_text ?? L('还没有内容，来发第一个帖子�
                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
           </svg>
-          <span><?= (int)($t['replies'] ?? 0) ?></span>
+          <span data-count-replies><?= (int)($t['replies'] ?? 0) ?></span>
         </a>
       </article>
     <?php endforeach; ?>
   <?php else: ?>
     <?php foreach ($threads as $t): ?>
       <?php $hideAuthor = !empty($t['is_anonymous']) && !$showIdentity; $hideLast = !empty($t['last_reply_hidden']) && !$showIdentity; ?>
-      <div class="cb-thread">
+      <div class="cb-thread" data-thread-id="<?= (int)$t['id'] ?>">
         <div class="cb-thread__avatar">
           <?php if ($hideAuthor): ?>
             <span><img class="cb-avatar cb-avatar-md" src="<?= h($anonAvatar) ?>" alt=""></span>
@@ -106,7 +108,7 @@ $emptyText = (string)($empty_text ?? L('还没有内容，来发第一个帖子�
           <?php endif; ?>
 
           <?php if (!empty($t['content_text'])): ?>
-            <div class="cb-thread__excerpt"><?= highlight_keyword(str_cut($t['content_text'], 90), $highlight) ?></div>
+            <div class="cb-thread__excerpt"><?= emoji_in_content(highlight_keyword(str_cut($t['content_text'], 90), $highlight)) ?></div>
           <?php endif; ?>
 
           <div class="cb-thread__meta">
@@ -122,10 +124,10 @@ $emptyText = (string)($empty_text ?? L('还没有内容，来发第一个帖子�
           </div>
         </div>
         <div class="cb-thread__stat">
-          <b><?= (int)($t['replies'] ?? 0) ?></b><span><?= L('回复') ?></span>
+          <b data-count-replies><?= (int)($t['replies'] ?? 0) ?></b><span><?= L('回复') ?></span>
         </div>
         <div class="cb-thread__stat">
-          <b><?= (int)($t['views'] ?? 0) ?></b><span><?= L('浏览') ?></span>
+          <b data-count-views><?= (int)($t['views'] ?? 0) ?></b><span><?= L('浏览') ?></span>
         </div>
         <div class="cb-thread__more">
           <button type="button" class="cb-thread__more-btn" data-thread-more aria-label="<?= L('更多操作') ?>">⋯</button>
@@ -143,7 +145,7 @@ $emptyText = (string)($empty_text ?? L('还没有内容，来发第一个帖子�
               <button type="button" data-thread-quick="hide" data-id="<?= (int)$t['id'] ?>"><?= cb_icon('eye-off') ?> <?= L('隐藏') ?></button>
               <button type="button" data-thread-quick="move" data-id="<?= (int)$t['id'] ?>"><?= cb_icon('folder') ?> <?= L('移动板块') ?></button>
               <button type="button" data-thread-quick="tags" data-id="<?= (int)$t['id'] ?>"><?= cb_icon('tag') ?> <?= L('编辑标签') ?></button>
-              <a href="<?= h(admin_url('threads?kw=' . urlencode((string)$t['title']))) ?>"><?= cb_icon('tools') ?> <?= L('后台编辑') ?></a>
+              <a href="<?= h(admin_url('threads?kw=' . urlencode((string)$t['title']))) ?>" target="_blank" rel="noopener noreferrer"><?= cb_icon('tools') ?> <?= L('后台编辑') ?> ↗</a>
             <?php endif; ?>
           </div>
         </div>

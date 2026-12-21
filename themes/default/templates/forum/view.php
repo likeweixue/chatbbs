@@ -80,7 +80,7 @@
       </div>
     <?php endif; ?>
   </div>
-  <?= \App\Core\View::partial('partials/thread_list', ['threads' => $threads, 'marks' => $marks, 'boxed' => false]) ?>
+  <?= \App\Core\View::partial('partials/thread_list', ['threads' => $threads, 'marks' => $marks, 'boxed' => false, 'live' => true]) ?>
 </div>
 
 <?= $pager ?? '' ?>

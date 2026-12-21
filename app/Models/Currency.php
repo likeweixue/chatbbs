@@ -14,7 +14,7 @@ class Currency
     /**
      * 变动余额
      */
-    public static function change(int $userId, float $amount, string $type = 'other', string $note = '', int $relatedId = 0, int $adminId = 0): bool
+    public static function change(int $userId, float $amount, string $type = 'other', string $note = '', int $relatedId = 0, int $adminId = 0, bool $allowNegative = false): bool
     {
         if ($userId <= 0 || $amount == 0) {
             return false;
@@ -24,7 +24,7 @@ class Currency
             return false;
         }
         $balance = (float)$user['money'] + $amount;
-        if ($balance < 0) {
+        if ($balance < 0 && !$allowNegative) {
             return false;
         }
         Database::update('users', ['money' => $balance], 'id = ?', ['id' => $userId]);
@@ -95,6 +95,9 @@ class Currency
         return [
             'thread' => '发帖', 'post' => '回帖', 'say' => '说说', 'register' => '注册',
             'checkin' => '签到', 'download' => '附件下载', 'buy' => '购买',
+            'shop' => '商城消费', 'refund' => '商城退款',
+            'shop_sale' => '商城售出', 'shop_refund' => '售出扣回',
+            'withdraw' => '商家提现', 'withdraw_refund' => '提现退回',
             'admin_add' => '管理员充值', 'admin_sub' => '管理员扣减', 'other' => '其他',
         ][$type] ?? $type;
     }

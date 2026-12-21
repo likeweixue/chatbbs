@@ -26,6 +26,8 @@ class NotifyController extends BaseController
             'items' => $result['items'],
             'total' => $result['total'],
             'filter' => $filter,
+            // 实时轮询基线签名：首页列表未被改动时不重复下发 HTML
+            'sig' => Notification::stateSignature($uid, $filter === 'unread' ? 'unread' : 'all', 20),
             'pager' => View::paginate($result['total'], 20, $page, url('notifications?filter=' . $filter)),
             'stats_site' => Stats::forum(),
             'hot_tags' => Tag::hot(15),
@@ -46,6 +48,55 @@ class NotifyController extends BaseController
         $this->requireLogin();
         Notification::markRead($this->userId(), $id);
         $this->success(null, '已读');
+    }
+
+    /**
+     * 点击通知查看：先标为已读，再跳转到通知目标地址。
+     * 下拉菜单 / 通知中心 / 管理后台通知都走这里，避免“点开看过了红点还在”。
+     */
+    public function open(int $id): void
+    {
+        $this->requireLogin();
+        $uid = $this->userId();
+        $row = Notification::findForUser($uid, $id);
+        if (!$row) {
+            redirect(url('notifications'));
+        }
+        if ((int)$row['is_read'] === 0) {
+            Notification::markRead($uid, $id);
+        }
+        redirect($this->safeTarget((string)($row['link'] ?? '')));
+    }
+
+    /**
+     * 仅允许跳转站内地址，防止通知链接被写入外部地址造成开放重定向
+     */
+    private function safeTarget(string $link): string
+    {
+        $link = trim($link);
+        if ($link === '') {
+            return url('notifications');
+        }
+        $host = parse_url($link, PHP_URL_HOST);
+        if ($host !== null && $host !== '') {
+            $scheme = strtolower((string)(parse_url($link, PHP_URL_SCHEME) ?? ''));
+            $siteHost = (string)(parse_url(site_base(), PHP_URL_HOST) ?? '');
+            if (in_array($scheme, ['http', 'https'], true)
+                && $siteHost !== ''
+                && strcasecmp((string)$host, $siteHost) === 0
+            ) {
+                return $link;
+            }
+            return url('notifications');
+        }
+        // 站内绝对路径；禁止 //evil.com 这种协议相对地址
+        if (str_starts_with($link, '/') && !str_starts_with($link, '//')) {
+            return rtrim(site_base(), '/') . $link;
+        }
+        if (str_starts_with($link, '//')) {
+            return url('notifications');
+        }
+        return url($link);
     }
 
     public function delete(int $id): void
@@ -70,6 +121,10 @@ class NotifyController extends BaseController
             'system' => 'bell', 'like' => 'thumbs-up', 'reply' => 'comment', 'mention' => 'reply',
             'pm' => 'mail', 'audit' => 'shield', 'level' => 'star', 'checkin' => 'calendar',
             'follow' => 'user', 'friend' => 'user', 'recommend' => 'star', 'say' => 'comment', 'guestbook' => 'comment',
+            // 圈子 / 群聊 / 勋章 / 账号安全 / 交易 / 举报
+            'circle' => 'globe', 'group' => 'mail', 'medal' => 'star',
+            'security' => 'shield', 'purchase' => 'package', 'report' => 'flag', 'wiki' => 'edit',
+            'friend_link' => 'link', 'rank' => 'star',
         ];
         return cb_icon($icons[$type] ?? 'bell');
     }

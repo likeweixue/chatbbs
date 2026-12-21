@@ -173,7 +173,7 @@ class Thread
 
     public static function update(int $id, array $data): int
     {
-        return Database::update('threads', $data, 'id = ?', ['id' => $id]);
+        return Database::update('threads', self::existing($data), 'id = ?', ['id' => $id]);
     }
 
     /** 某板块的公告 */
@@ -186,6 +186,11 @@ class Thread
         );
     }
 
+    /**
+     * 物理删除（仅后台回收站的「彻底删除」允许调用）
+     *
+     * 前台作者删除、管理员隐藏/处理举报一律使用 softDelete()。
+     */
     public static function delete(int $id): int
     {
         Database::delete('posts', 'thread_id = ?', ['tid' => $id]);
@@ -199,9 +204,85 @@ class Thread
         return Database::delete('threads', 'id = ?', ['id' => $id]);
     }
 
-    public static function softDelete(int $id): int
+    /**
+     * 软删除：移入回收站（status = 2），并记录是谁删的
+     *
+     * @param int $operatorId 操作者用户 ID（作者本人 / 管理员 / 版主）
+     */
+    public static function softDelete(int $id, int $operatorId = 0): int
     {
-        return self::update($id, ['status' => 2]);
+        $data = ['status' => 2];
+        if ($operatorId > 0) {
+            $data['deleted_by'] = $operatorId;
+            $data['deleted_at'] = date('Y-m-d H:i:s');
+        }
+        self::markFirstPost($id, 2);
+        return self::update($id, self::existing($data));
+    }
+
+    /**
+     * 从回收站恢复为正常
+     */
+    public static function restore(int $id): int
+    {
+        self::markFirstPost($id, 1);
+        return self::update($id, self::existing([
+            'status' => 1,
+            'deleted_by' => 0,
+            'deleted_at' => null,
+        ]));
+    }
+
+    /**
+     * 主题首楼（正文）跟随主题状态，保证列表与搜索一致
+     */
+    private static function markFirstPost(int $threadId, int $status): void
+    {
+        $data = ['status' => $status];
+        foreach ($data as $k => $v) {
+            if (!\App\Core\Schema::hasColumn('posts', (string)$k)) {
+                unset($data[$k]);
+            }
+        }
+        if ($data) {
+            Database::update('posts', $data, 'thread_id = ? AND is_first = 1', ['tid' => $threadId]);
+        }
+    }
+
+    /**
+     * 该主题是否允许 $userId 自助恢复
+     *
+     * 只有作者自己删的才允许作者恢复；管理员/版主处理的内容必须由管理员恢复，
+     * 避免"被管理员移入回收站的帖子，作者点一下恢复就又上线了"。
+     */
+    public static function canRestoreBy(array $thread, int $userId, bool $isStaff = false): bool
+    {
+        if ($isStaff) {
+            return true;
+        }
+        if ((int)$thread['status'] !== 2) {
+            return false;
+        }
+        if ((int)$thread['user_id'] !== $userId) {
+            return false;
+        }
+        // 缺 deleted_by 字段（结构未升级）时按旧行为：作者可以恢复自己的帖子
+        $by = (int)($thread['deleted_by'] ?? 0);
+        return $by === 0 || $by === $userId;
+    }
+
+    /**
+     * 只保留表中真实存在的字段（结构未升级时自动跳过新增列）
+     */
+    private static function existing(array $data): array
+    {
+        $out = [];
+        foreach ($data as $k => $v) {
+            if (\App\Core\Schema::hasColumn('threads', (string)$k)) {
+                $out[$k] = $v;
+            }
+        }
+        return $out;
     }
 
     public static function view(int $id): void
@@ -253,6 +334,93 @@ class Thread
     public static function marks(): array
     {
         return Database::fetchAll('SELECT * FROM ' . Database::table('thread_marks') . ' ORDER BY sort_order, id');
+    }
+
+    /**
+     * 指定用户可用的帖子标记（发帖时下拉选择用）
+     *
+     * 标记的 groups 是逗号分隔的用户组 ID；留空表示不限。
+     * 管理员始终可见全部标记，方便后台代设。
+     *
+     * @param array $user 当前用户（含 group_id / is_admin）
+     */
+    public static function availableMarks(array $user): array
+    {
+        $all = self::marks();
+        $isAdmin = (int)($user['is_admin'] ?? 0) === 1 || in_array((int)($user['group_id'] ?? 0), [1, 2], true);
+        if ($isAdmin) {
+            return $all;
+        }
+        $gid = (int)($user['group_id'] ?? 0);
+        $out = [];
+        foreach ($all as $m) {
+            $ids = array_filter(array_map('intval', explode(',', (string)($m['groups'] ?? ''))));
+            if (!$ids || in_array($gid, $ids, true)) {
+                $out[] = $m;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * 指定版块 + 用户可用的帖子标记（发帖表单用）
+     *
+     * 版块需开启 thread_mark_enable 才有标记；thread_mark_ids 限定可用标记范围；
+     * 再叠加标记自身 groups 的用户组限制。
+     *
+     * @param int   $forumId 版块 ID
+     * @param array $user    当前用户
+     * @return array [enabled=>bool, marks=>array]
+     */
+    public static function forumMarks(int $forumId, array $user): array
+    {
+        $forum = \App\Models\Forum::find($forumId);
+        if (!$forum || (int)($forum['thread_mark_enable'] ?? 0) !== 1) {
+            return ['enabled' => false, 'marks' => []];
+        }
+        $allowed = array_filter(array_map('intval', explode(',', (string)($forum['thread_mark_ids'] ?? ''))));
+        $marks = [];
+        foreach (self::availableMarks($user) as $m) {
+            if (!$allowed || in_array((int)$m['id'], $allowed, true)) {
+                $marks[] = $m;
+            }
+        }
+        return ['enabled' => true, 'marks' => $marks];
+    }
+
+    /**
+     * 校验标记能否用于指定版块（发帖/编辑提交时用，防伪造）
+     * 条件：版块启用标记 + 标记在版块允许范围内 + 用户组可用
+     */
+    public static function validMarkForForum(int $markId, int $forumId, array $user): bool
+    {
+        if ($markId <= 0) {
+            return true;
+        }
+        $cfg = self::forumMarks($forumId, $user);
+        if (!$cfg['enabled']) {
+            return false;
+        }
+        $allowedIds = array_map(static fn($m): int => (int)$m['id'], $cfg['marks']);
+        return in_array($markId, $allowedIds, true);
+    }
+
+    /** 校验某用户是否有权使用指定标记 */
+    public static function canUseMark(int $markId, array $user): bool
+    {
+        if ($markId <= 0) {
+            return true;
+        }
+        $mark = Database::fetch('SELECT * FROM ' . Database::table('thread_marks') . ' WHERE id = ?', [$markId]);
+        if (!$mark) {
+            return false;
+        }
+        $isAdmin = (int)($user['is_admin'] ?? 0) === 1 || in_array((int)($user['group_id'] ?? 0), [1, 2], true);
+        if ($isAdmin) {
+            return true;
+        }
+        $ids = array_filter(array_map('intval', explode(',', (string)($mark['groups'] ?? ''))));
+        return !$ids || in_array((int)($user['group_id'] ?? 0), $ids, true);
     }
 
     public static function move(int $id, int $forumId): void

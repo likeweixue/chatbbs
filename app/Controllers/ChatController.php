@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\Auth;
 use App\Core\Request;
 use App\Core\Security;
 use App\Core\Settings;
@@ -44,6 +45,7 @@ class ChatController extends BaseController
             'group_members' => [],
             'nearby' => Lan::nearby($uid, $ip),
             'open_groups' => Lan::openGroups($uid),
+            'pending_groups' => ChatGroup::pendingGroupIds($uid),
             'my_ip' => $ip,
             'my_segment' => Lan::segment($ip),
             'discover_on' => Lan::discoverOn($uid),
@@ -65,8 +67,19 @@ class ChatController extends BaseController
         $this->requireLogin();
         $uid = $this->userId();
         $group = ChatGroup::find($id);
-        if (!$group || !ChatGroup::isMember($id, $uid)) {
-            $this->fail('群不存在或你还不是成员');
+        if (!$group) {
+            $this->fail('群不存在');
+        }
+        // 非成员：不直接弹回会话列表，改为显示群资料预览页（可查看公告并申请加入）
+        if (!ChatGroup::isMember($id, $uid)) {
+            $owner = User::find((int)$group['owner_id']);
+            return $this->render('chat/group_preview', [
+                'title' => '群聊 · ' . (string)$group['name'],
+                'group' => $group,
+                'owner' => $owner,
+                'req_status' => ChatGroup::requestStatus($id, $uid),
+                'hide_sidebar' => true,
+            ]);
         }
         ChatGroup::markRead($id, $uid);
         $ip = client_ip();
@@ -85,6 +98,7 @@ class ChatController extends BaseController
             'pending_requests' => (int)$group['owner_id'] === $uid ? ChatGroup::pendingCount($id) : 0,
             'nearby' => Lan::nearby($uid, $ip),
             'open_groups' => Lan::openGroups($uid),
+            'pending_groups' => ChatGroup::pendingGroupIds($uid),
             'my_ip' => $ip,
             'my_segment' => Lan::segment($ip),
             'discover_on' => Lan::discoverOn($uid),
@@ -110,6 +124,14 @@ class ChatController extends BaseController
         $content = trim(Security::text((string)Request::post('content', ''), 2000));
         if ($content === '') {
             $this->fail('消息不能为空');
+        }
+        // 违禁词前置拦截：与发帖共用同一词库，命中即拒绝发送并累计命中统计
+        if (\App\Models\Forbidden::enabled()) {
+            $hits = \App\Models\Forbidden::check($content);
+            if ($hits) {
+                \App\Models\Forbidden::countHits($hits);
+                $this->fail('消息包含违禁内容，请修改后再发送');
+            }
         }
 
         $groupId = Request::int('group_id');
@@ -210,6 +232,7 @@ class ChatController extends BaseController
             $this->fail('群主不能退群，请先转让或解散');
         }
         ChatGroup::removeMember($id, $uid);
+        ChatGroup::clearRequest($id, $uid);
         $this->success([], '已退出群聊');
     }
 
@@ -227,6 +250,20 @@ class ChatController extends BaseController
         if (!ChatGroup::addMember($id, $target)) {
             $this->fail('对方已在群里');
         }
+        // 通知被邀请人（否则对方只有在群列表里才会发现被拉进群）
+        $group = ChatGroup::find($id);
+        $inviter = $this->user();
+        $inviterName = trim((string)($inviter['nickname'] ?? '')) !== ''
+            ? (string)$inviter['nickname']
+            : (string)($inviter['username'] ?? '');
+        \App\Models\Notification::safe(
+            $target,
+            'group',
+            '你被邀请加入群聊',
+            $inviterName . ' 邀请你加入群聊「' . (string)($group['name'] ?? '') . '」',
+            url('chat/group/' . $id),
+            $uid
+        );
         $this->success([], '已邀请');
     }
 
@@ -277,6 +314,111 @@ class ChatController extends BaseController
         $this->success(['on' => $on], $on ? '已开启：附近的人可以发现你' : '已关闭：附近的人看不到你');
     }
 
+    /**
+     * 举报聊天消息：私信（pm）或群消息（group_message）
+     * POST /chat/report
+     */
+    public function report(): void
+    {
+        $this->requireLogin();
+        $uid = $this->userId();
+        $type = (string)Request::post('type', '');
+        $messageId = Request::int('id');
+        $reason = trim(Security::text((string)Request::post('reason', ''), 100));
+        if ($reason === '') {
+            $reason = '违规内容';
+        }
+        $detail = trim(Security::text((string)Request::post('detail', ''), 500));
+
+        if ($type === 'pm') {
+            $m = \App\Models\Message::find($messageId);
+            if (!$m || ((int)$m['from_id'] !== $uid && (int)$m['to_id'] !== $uid)) {
+                $this->fail('消息不存在或无权举报');
+            }
+            // 不能举报自己发的消息
+            if ((int)$m['from_id'] === $uid) {
+                $this->fail('不能举报自己发送的消息');
+            }
+        } elseif ($type === 'group_message') {
+            $m = \App\Models\ChatGroup::findMessage($messageId);
+            if (!$m || !\App\Models\ChatGroup::isMember((int)$m['group_id'], $uid)) {
+                $this->fail('消息不存在或无权举报');
+            }
+            if ((int)$m['user_id'] === $uid) {
+                $this->fail('不能举报自己发送的消息');
+            }
+        } else {
+            $this->fail('举报类型无效');
+        }
+
+        \App\Models\Report::create($uid, $type, $messageId, $reason, $detail);
+        $this->success(null, '举报已提交，感谢你的反馈');
+    }
+
+    /**
+     * 撤回消息：POST /chat/recall（scope=pm|group, id）
+     * 仅发送者本人、发送 2 分钟内可撤回
+     */
+    public function recall(): void
+    {
+        $this->requireLogin();
+        $uid = $this->userId();
+        $id = Request::int('id');
+        $scope = (string)Request::post('scope', 'pm');
+        if ($id <= 0) {
+            $this->fail('参数错误');
+        }
+        if ($scope === 'group') {
+            $m = ChatGroup::findMessage($id);
+            if (!$m || !ChatGroup::isMember((int)$m['group_id'], $uid)) {
+                $this->fail('消息不存在或无权操作');
+            }
+            [$ok, $msg] = ChatGroup::recall($id, $uid);
+        } else {
+            $m = Message::find($id);
+            if (!$m || ((int)$m['from_id'] !== $uid && (int)$m['to_id'] !== $uid)) {
+                $this->fail('消息不存在或无权操作');
+            }
+            [$ok, $msg] = Message::recall($id, $uid);
+        }
+        if (!$ok) {
+            $this->fail($msg);
+        }
+        $this->success(['id' => $id, 'recalled' => true], $msg);
+    }
+
+    /**
+     * 删除消息：POST /chat/delete（scope=pm|group, id）
+     * 私聊：仅发送者本人可删自己的消息；群聊：本人可删自己的，群主可删任意群消息
+     */
+    public function deleteMessage(): void
+    {
+        $this->requireLogin();
+        $uid = $this->userId();
+        $id = Request::int('id');
+        $scope = (string)Request::post('scope', 'pm');
+        if ($id <= 0) {
+            $this->fail('参数错误');
+        }
+        if ($scope === 'group') {
+            $m = ChatGroup::findMessage($id);
+            if (!$m || !ChatGroup::isMember((int)$m['group_id'], $uid)) {
+                $this->fail('消息不存在或无权操作');
+            }
+            [$ok, $msg] = ChatGroup::deleteMessage($id, $uid);
+        } else {
+            $m = Message::find($id);
+            if (!$m || ((int)$m['from_id'] !== $uid && (int)$m['to_id'] !== $uid)) {
+                $this->fail('消息不存在或无权操作');
+            }
+            [$ok, $msg] = Message::deleteOwn($id, $uid);
+        }
+        if (!$ok) {
+            $this->fail($msg);
+        }
+        $this->success(['id' => $id, 'deleted' => true], $msg);
+    }
+
     /* ==================== 轮询接口 ==================== */
 
     /**
@@ -304,11 +446,60 @@ class ChatController extends BaseController
             }
         }
 
+        // 轮询返回的新消息直接交给前端拼 <img src="avatar">，这里必须把数据库头像值
+        // （202612/xxx.png 这样的相对路径）转成完整 URL，否则轮询新消息头像会 404 裂图，
+        // 只有刷新后由 PHP 端 avatar_url() 拼好才正常显示。
+        $pmAvatars = [];
+        $pmSenders = [];
+        $me = null;
+        $other = null;
+        if ($scope === 'pm') {
+            $me = Auth::user();
+            $other = $id > 0 ? User::find($id) : null;
+            $pmAvatars[(int)$uid] = avatar_url($me ?? ['avatar' => '']);
+            $pmAvatars[(int)$id] = avatar_url($other ?? ['avatar' => '']);
+            // 轮询渲染新消息时需要发送者昵称 / 用户名与用户 id（点击进入个人资料页）
+            $pmSenders[(int)$uid] = $me ?? [];
+            $pmSenders[(int)$id] = $other ?? [];
+        }
+        foreach ($messages as &$m) {
+            if (!is_array($m)) {
+                continue;
+            }
+            if ($scope === 'pm') {
+                $senderId = (int)($m['from_id'] ?? 0);
+                // private_messages 表本身没有 avatar 列，按发送者补全（不能回落到当前登录用户）
+                $m['avatar'] = $pmAvatars[$senderId] ?? avatar_url(['avatar' => '']);
+                $sender = $pmSenders[$senderId] ?? ($senderId > 0 ? (User::find($senderId) ?? []) : []);
+                $m['user_id'] = $senderId;
+                $m['username'] = (string)($sender['username'] ?? '');
+                $m['nickname'] = (string)($sender['nickname'] ?? '');
+            } else {
+                $m['avatar'] = avatar_url(['avatar' => $m['avatar'] ?? '']);
+            }
+            // 是否仍处于可撤回窗口（本人消息、未撤回未删除、2 分钟内）
+            $sender = (int)($m['from_id'] ?? $m['user_id'] ?? 0);
+            $m['can_recall'] = empty($m['recalled_at'])
+                && $sender === $uid
+                && (time() - (int)strtotime((string)($m['created_at'] ?? '')) <= 120);
+        }
+        unset($m);
+
+        // 已撤回 / 已删除的消息状态：轮询时同步给当前页面，实时更新对方界面
+        $state = ['deleted_ids' => [], 'recalled_ids' => []];
+        if ($scope === 'group' && $id > 0 && ChatGroup::isMember($id, $uid)) {
+            $state = ChatGroup::stateChanges($id);
+        } elseif ($scope === 'pm' && $id > 0) {
+            $state = Message::stateChanges($uid, $id);
+        }
+
         $this->success([
             'messages' => array_values($messages),
             'unread_pm' => Message::unreadTotal($uid),
             'unread_group' => ChatGroup::unreadTotal($uid),
             'server_time' => date('Y-m-d H:i:s'),
+            'deleted_ids' => $state['deleted_ids'],
+            'recalled_ids' => $state['recalled_ids'],
         ]);
     }
 }

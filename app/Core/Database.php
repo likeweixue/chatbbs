@@ -27,12 +27,19 @@ class Database
             $cfg['charset'] ?? 'utf8mb4'
         );
         try {
-            self::$pdo = new PDO($dsn, $cfg['username'] ?? 'root', $cfg['password'] ?? '', [
+            $attrs = [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
-                PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES ' . ($cfg['charset'] ?? 'utf8mb4'),
-            ]);
+            ];
+            $initCommand = 'SET NAMES ' . ($cfg['charset'] ?? 'utf8mb4');
+            // PHP 8.5 起 PDO::MYSQL_ATTR_INIT_COMMAND 已废弃，改用 Pdo\Mysql 常量
+            if (defined('Pdo\\Mysql::ATTR_INIT_COMMAND')) {
+                $attrs[\Pdo\Mysql::ATTR_INIT_COMMAND] = $initCommand;
+            } else {
+                $attrs[PDO::MYSQL_ATTR_INIT_COMMAND] = $initCommand;
+            }
+            self::$pdo = new PDO($dsn, $cfg['username'] ?? 'root', $cfg['password'] ?? '', $attrs);
         } catch (PDOException $e) {
             throw new \RuntimeException('数据库连接失败：' . $e->getMessage());
         }
