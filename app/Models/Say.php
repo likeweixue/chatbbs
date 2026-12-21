@@ -43,6 +43,9 @@ class Say
         ]);
     }
 
+    /**
+     * 物理删除（仅后台回收站「彻底删除」允许调用）
+     */
     public static function delete(int $id, int $userId = 0): int
     {
         $where = 'id = ?';
@@ -54,6 +57,45 @@ class Say
         Database::delete('say_comments', 'say_id = ?', ['sid' => $id]);
         Database::delete('likes', "target_type = 'say' AND target_id = ?", ['id' => $id]);
         return Database::delete('says', $where, $params);
+    }
+
+    /**
+     * 软删除：说说进入回收站（status = 2）
+     */
+    public static function softDelete(int $id, int $operatorId = 0): int
+    {
+        $data = ['status' => 2];
+        if ($operatorId > 0) {
+            $data['deleted_by'] = $operatorId;
+            $data['deleted_at'] = date('Y-m-d H:i:s');
+        }
+        return Database::update('says', self::existing($data), 'id = ?', ['id' => $id]);
+    }
+
+    /**
+     * 从回收站恢复（恢复为正常显示，是否需重新审核由后台决定）
+     */
+    public static function restore(int $id): int
+    {
+        return Database::update('says', self::existing([
+            'status' => 1,
+            'deleted_by' => 0,
+            'deleted_at' => null,
+        ]), 'id = ?', ['id' => $id]);
+    }
+
+    /**
+     * 只保留表中真实存在的字段
+     */
+    private static function existing(array $data): array
+    {
+        $out = [];
+        foreach ($data as $k => $v) {
+            if (\App\Core\Schema::hasColumn('says', (string)$k)) {
+                $out[$k] = $v;
+            }
+        }
+        return $out;
     }
 
     public static function comments(int $sayId): array

@@ -5,16 +5,46 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Core\Database;
+use App\Core\Schema;
 
 class Tag
 {
-    public static function all(int $limit = 0): array
+    /**
+     * 标签列表
+     * @param bool $includeAdminOnly 是否包含"仅管理员可用"标签；前台用户选标签时必须传 false
+     */
+    public static function all(int $limit = 0, bool $includeAdminOnly = true): array
     {
-        $sql = 'SELECT * FROM ' . Database::table('tags') . ' WHERE status = 1 ORDER BY hot DESC, threads DESC, id DESC';
+        $sql = 'SELECT * FROM ' . Database::table('tags') . ' WHERE status = 1';
+        if (Schema::hasColumn('tags', 'admin_only') && !$includeAdminOnly) {
+            $sql .= ' AND admin_only = 0';
+        }
+        $sql .= ' ORDER BY hot DESC, threads DESC, id DESC';
         if ($limit > 0) {
             $sql .= ' LIMIT ' . (int)$limit;
         }
         return Database::fetchAll($sql);
+    }
+
+    /** 是否管理员专属标签（缺列时一律视为普通标签） */
+    public static function isAdminOnly(array $tag): bool
+    {
+        return Schema::hasColumn('tags', 'admin_only') && (int)($tag['admin_only'] ?? 0) === 1;
+    }
+
+    /**
+     * 全部管理员专属标签名（小写用于前端比对）
+     * 普通用户发帖时传入模板，输入同名标签直接拦截，避免"先显示为可创建、提交后被后端静默丢弃"
+     *
+     * @return string[]
+     */
+    public static function adminOnlyNames(): array
+    {
+        if (!Schema::hasColumn('tags', 'admin_only')) {
+            return [];
+        }
+        $rows = Database::fetchAll('SELECT name FROM ' . Database::table('tags') . ' WHERE admin_only = 1');
+        return array_values(array_unique(array_map(static fn($r) => (string)$r['name'], $rows)));
     }
 
     public static function find(int $id): ?array
@@ -63,23 +93,30 @@ class Tag
 
     /**
      * 解析用户输入的标签（支持逗号分隔），自动创建不存在的
+     *
+     * @param bool $isAdmin 是否管理员：false 时跳过"仅管理员可用"标签（含已存在的同名标签），
+     *                      防止普通用户手动构造请求带上「公告」等专属标签。
      */
-    public static function resolve(array $names, bool $allowCreate = false): array
+    public static function resolve(array $names, bool $allowCreate = false, bool $isAdmin = false): array
     {
         $ids = [];
         foreach ($names as $name) {
-            $name = mb_substr(trim((string)$name), 0, 50);
+            // 与前端一致：去掉首尾空白与开头的 #，防止用 "#公告" 绕过管理员专属校验
+            $name = trim(ltrim(mb_substr(trim((string)$name), 0, 50), '#'));
             if ($name === '') {
                 continue;
             }
             $tag = self::findByName($name);
-            if (!$tag) {
+            if ($tag) {
+                if (!$isAdmin && self::isAdminOnly($tag)) {
+                    continue;
+                }
+                $id = (int)$tag['id'];
+            } else {
                 if (!$allowCreate) {
                     continue;
                 }
                 $id = self::create($name, ['status' => 1]);
-            } else {
-                $id = (int)$tag['id'];
             }
             if (!in_array($id, $ids, true)) {
                 $ids[] = $id;

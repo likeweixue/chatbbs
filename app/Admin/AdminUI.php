@@ -48,7 +48,7 @@ class AdminUI
             $html .= '<th' . (isset($c['width']) ? ' style="width:' . h((string)$c['width']) . '"' : '') . '>' . h($c['label']) . '</th>';
         }
         if ($rowActions) {
-            $html .= '<th style="width:160px">操作</th>';
+            $html .= '<th style="width:' . h((string)($config['actions_width'] ?? '160px')) . '">操作</th>';
         }
         $html .= '</tr></thead><tbody>';
 
@@ -77,7 +77,27 @@ class AdminUI
             if ($rowActions) {
                 $html .= '<td><div class="adm-row-actions">';
                 foreach ($rowActions as $a) {
-                    $url = str_replace(['{id}', '{slug}'], [(string)$row[$primary], (string)($row['slug'] ?? '')], (string)($a['url'] ?? '#'));
+                    if (isset($a['show']) && is_callable($a['show']) && !$a['show']($row)) {
+                        continue;
+                    }
+                    $labelRaw = $a['label'] ?? '';
+                    $label = is_callable($labelRaw) ? (string)$labelRaw($row) : (string)$labelRaw;
+                    $urlRaw = $a['url'] ?? '#';
+                    $url = is_callable($urlRaw)
+                        ? (string)$urlRaw($row)
+                        : str_replace(['{id}', '{slug}'], [(string)$row[$primary], (string)($row['slug'] ?? '')], (string)$urlRaw);
+                    $classRaw = $a['class'] ?? '';
+                    $class = is_callable($classRaw) ? (string)$classRaw($row) : (string)$classRaw;
+                    $confirmRaw = $a['confirm'] ?? false;
+                    $confirm = is_callable($confirmRaw) ? (string)$confirmRaw($row) : (string)$confirmRaw;
+                    // 额外 HTML 属性（如 data-* 供前端脚本使用）
+                    $extraAttrs = '';
+                    if (isset($a['attrs'])) {
+                        $extraAttrs = is_callable($a['attrs']) ? (string)$a['attrs']($row) : (string)$a['attrs'];
+                        if ($extraAttrs !== '') {
+                            $extraAttrs = ' ' . $extraAttrs;
+                        }
+                    }
                     if (($a['type'] ?? 'link') === 'post') {
                         $html .= '<form method="post" action="' . h($url) . '" style="display:inline">'
                             . csrf_field();
@@ -85,13 +105,16 @@ class AdminUI
                             $html .= '<input type="hidden" name="' . h((string)$hName) . '" value="'
                                 . h((string)($row[$rowKey] ?? '')) . '">';
                         }
-                        $html .= '<button class="adm-link ' . h($a['class'] ?? '') . '" type="submit"'
-                            . (($a['confirm'] ?? false) ? ' data-confirm="' . h((string)$a['confirm']) . '"' : '')
-                            . '>' . h($a['label']) . '</button></form>';
+                        $html .= '<button class="adm-link ' . h($class) . '" type="submit"'
+                            . ($confirm !== '' ? ' data-confirm="' . h($confirm) . '"' : '')
+                            . $extraAttrs
+                            . '>' . h($label) . '</button></form>';
                     } else {
-                        $html .= '<a class="adm-link" href="' . h($url) . '"'
-                            . (($a['confirm'] ?? false) ? ' data-confirm="' . h((string)$a['confirm']) . '"' : '')
-                            . '>' . h($a['label']) . '</a>';
+                        $html .= '<a class="adm-link ' . h($class) . '" href="' . h($url) . '"'
+                            . ($confirm !== '' ? ' data-confirm="' . h($confirm) . '"' : '')
+                            . (!$confirm && isset($a['target']) ? ' target="' . h((string)$a['target']) . '" rel="noopener"' : '')
+                            . $extraAttrs
+                            . '>' . h($label) . '</a>';
                     }
                 }
                 $html .= '</div></td>';
@@ -204,7 +227,19 @@ class AdminUI
                 }
                 foreach (($f['options'] ?? []) as $k => $v) {
                     $chk = in_array((string)$k, array_map('strval', $selected), true) ? ' checked' : '';
-                    $out .= '<label class="adm-checkbox"><input type="checkbox" name="' . h($name) . '[]" value="' . h((string)$k) . '"' . $chk . '> ' . h((string)$v) . '</label>';
+                    if (is_array($v)) {
+                        $label = (string)($v['label'] ?? '');
+                        $image = (string)($v['image'] ?? '');
+                        $tag = (string)($v['tag'] ?? '');
+                        $out .= '<label class="adm-checkbox adm-checkbox--img">'
+                            . '<input type="checkbox" name="' . h($name) . '[]" value="' . h((string)$k) . '"' . $chk . '>'
+                            . ($image !== '' ? '<img class="adm-checkbox-thumb" width="24" height="24" src="' . h($image) . '" alt="" style="width:24px;height:24px">' : '')
+                            . '<span class="adm-checkbox-label">' . h($label) . '</span>'
+                            . ($tag !== '' ? '<span class="adm-tag blue">' . h($tag) . '</span>' : '')
+                            . '</label>';
+                    } else {
+                        $out .= '<label class="adm-checkbox"><input type="checkbox" name="' . h($name) . '[]" value="' . h((string)$k) . '"' . $chk . '> ' . h((string)$v) . '</label>';
+                    }
                 }
                 return $out . '</div>';
             case 'editor':
@@ -212,16 +247,30 @@ class AdminUI
                     . '<input type="hidden" name="' . h($name) . '" id="' . h($name) . '" value="' . h((string)$value) . '">';
             case 'image':
                 $isImageUrl = (bool)preg_match('#^(https?://|/|data:image/)#i', (string)$value);
+                $hasPreviewFn = isset($f['preview']) && is_callable($f['preview']);
+                $previewUrl = '';
+                if ($hasPreviewFn) {
+                    $previewUrl = (string)$f['preview']((string)$value);
+                } elseif ($isImageUrl) {
+                    $previewUrl = (string)$value;
+                }
+                $preview = '';
+                if ($previewUrl !== '') {
+                    if ($hasPreviewFn) {
+                        $preview = '<div class="adm-form-tip"><img src="' . h($previewUrl) . '" alt="" style="width:44px;height:44px;border-radius:50%;object-fit:cover;border:1px solid var(--adm-border);vertical-align:middle;margin-right:8px">'
+                            . ((string)$value !== '' ? '当前头像' : '默认头像') . '</div>';
+                    } else {
+                        $preview = '<div class="adm-form-tip"><img src="' . h($previewUrl) . '" alt="" style="max-height:32px;max-width:120px;vertical-align:middle;margin-right:6px">当前预览</div>';
+                    }
+                } elseif ((string)$value !== '') {
+                    $preview = '<div class="adm-form-tip"><span class="adm-form-preview-emoji">' . h((string)$value) . '</span> 当前内容（emoji / 文本）</div>';
+                }
                 return '<div class="adm-input-group">'
                     . '<input class="adm-input" type="text" id="' . $id . '" name="' . h($name) . '" value="' . h((string)$value) . '"' . $ph . '>'
                     . '<input class="adm-input adm-input-file" type="file" name="' . h($name) . '_file"'
                     . ' accept="' . h((string)($f['accept'] ?? 'image/*')) . '">'
                     . '</div>'
-                    . ((string)$value !== ''
-                        ? ($isImageUrl
-                            ? '<div class="adm-form-tip"><img src="' . h((string)$value) . '" alt="" style="max-height:32px;max-width:120px;vertical-align:middle;margin-right:6px">当前预览</div>'
-                            : '<div class="adm-form-tip"><span class="adm-form-preview-emoji">' . h((string)$value) . '</span> 当前内容（emoji / 文本）</div>')
-                        : '');
+                    . $preview;
             case 'static':
                 return '<div class="adm-static">' . h((string)$value) . '</div>';
             default:
@@ -234,7 +283,26 @@ class AdminUI
      */
     public static function filter(array $config): string
     {
-        $html = '<form class="adm-toolbar" method="get" action="' . h($config['action'] ?? '') . '"><div class="flex gap-8 items-center" style="flex-wrap:wrap">';
+        $actionQueryHidden = '';
+        $actionUrl = (string)($config['action'] ?? '');
+        $qpos = strpos($actionUrl, '?');
+        if ($qpos !== false) {
+            parse_str(substr($actionUrl, $qpos + 1), $actionQuery);
+            $actionUrl = substr($actionUrl, 0, $qpos);
+            foreach ($actionQuery as $qk => $qv) {
+                if (is_array($qv)) {
+                    foreach ($qv as $qvv) {
+                        if (is_scalar($qvv)) {
+                            $actionQueryHidden .= '<input type="hidden" name="' . h((string)$qk) . '[]" value="' . h((string)$qvv) . '">';
+                        }
+                    }
+                } elseif (is_scalar($qv)) {
+                    // GET 表单提交会覆盖 action 上的查询串，路由参数（如 r=users）必须用隐藏字段保留
+                    $actionQueryHidden .= '<input type="hidden" name="' . h((string)$qk) . '" value="' . h((string)$qv) . '">';
+                }
+            }
+        }
+        $html = '<form class="adm-toolbar" method="get" action="' . h($actionUrl) . '">' . $actionQueryHidden . '<div class="flex gap-8 items-center" style="flex-wrap:wrap">';
         foreach ($config['fields'] as $f) {
             $name = $f['name'];
             $value = $f['value'] ?? '';

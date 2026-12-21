@@ -62,7 +62,7 @@
         <div class="text-xs text-muted"><?= h(time_ago($s['created_at'])) ?></div>
       </div>
     </div>
-    <div class="cb-say__content"><?= $s['content'] ?></div>
+    <div class="cb-say__content"><?= emoji_in_content($s['content']) ?></div>
     <?php if ($imgs): ?>
       <div class="cb-say__images">
         <?php foreach ($imgs as $img): ?><img src="<?= h($img) ?>" alt="" loading="lazy"><?php endforeach; ?>
@@ -79,6 +79,11 @@
         </button>
       <?php endif; ?>
       <span><?= cb_icon('comment') ?> <?= (int)$s['comments'] ?></span>
+      <?php if ($current_user && (int)$s['user_id'] !== (int)$current_user['id']): ?>
+        <button type="button" data-report data-report-type="say" data-report-id="<?= (int)$s['id'] ?>"
+                data-report-title="<?= h(str_cut(strip_tags((string)$s['content']), 40)) ?>"
+                style="border:none;background:none;cursor:pointer;color:inherit"><?= cb_icon('flag') ?> <?= L('举报') ?></button>
+      <?php endif; ?>
       <?php if ($current_user && (int)$s['user_id'] === (int)$current_user['id']): ?>
         <form method="post" action="<?= h(url('say/' . $s['id'] . '/delete')) ?>" style="display:inline">
           <?= csrf_field() ?>
@@ -92,7 +97,7 @@
       <div class="cb-say__comments">
         <?php foreach ($comments as $c): ?>
           <div class="cb-say__comment">
-            <b><?= h($c['username']) ?>：</b><?= h($c['content']) ?>
+            <b><?= h($c['username']) ?>：</b><?= emoji_in_content(h($c['content'])) ?>
             <span class="text-xs text-muted"><?= h(time_ago($c['created_at'])) ?></span>
             <?php if ($current_user && ((int)$c['user_id'] === (int)$current_user['id'] || is_admin())): ?>
               <form method="post" action="<?= h(url('say/comment/' . $c['id'] . '/delete')) ?>" style="display:inline">
@@ -117,3 +122,31 @@
 
 <?php if (!$says): ?><div class="cb-empty"><div class="icon"><?= cb_icon('comment') ?></div><p><?= L('还没有人发说说') ?></p></div><?php endif; ?>
 <?= $pager ?? '' ?>
+
+<?php if ($current_user): ?>
+  <!-- 举报说说弹框：与主题页共用 app.js 的统一处理，原因按后台配置动态加载 -->
+  <div id="report-box" class="hide mt-16">
+    <form method="post" action="<?= h(url('say/0/report')) ?>" id="report-form">
+      <?= csrf_field() ?>
+      <div class="cb-form-item">
+        <label><?= L('举报对象') ?></label>
+        <div class="text-sm" id="report-target" style="padding:6px 0"></div>
+      </div>
+      <div class="cb-form-item">
+        <label><?= L('举报原因') ?></label>
+        <select class="cb-select" name="reason" id="report-reason" required>
+          <?php foreach (\App\Models\Report::reasonsFor('say') as $rs): ?>
+            <option value="<?= h($rs) ?>"><?= h($rs) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="cb-form-item">
+        <textarea class="cb-textarea" name="detail" placeholder="<?= L('补充说明（可选）') ?>"></textarea>
+      </div>
+      <div class="flex gap-8 items-center">
+        <button class="cb-btn danger" type="submit"><?= L('提交举报') ?></button>
+        <button class="cb-btn" type="button" id="report-cancel"><?= L('取消') ?></button>
+      </div>
+    </form>
+  </div>
+<?php endif; ?>

@@ -135,7 +135,7 @@ class Router
         return $params;
     }
 
-    public static function dispatch(string $path = null): void
+    public static function dispatch(?string $path = null): void
     {
         $path = $path ?? Request::path();
         $method = Request::method();

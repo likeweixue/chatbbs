@@ -9,6 +9,7 @@ $pageTitle = (string)($title ?? '管理后台');
 $adminUser = $admin_user ?? \App\Core\Auth::user();
 $reports = (int)($pending_reports ?? 0);
 $threads = (int)($pending_threads ?? 0);
+$shopImUnread = (int)($shop_im_unread ?? 0);
 $admPrimary = strtoupper(trim((string)config('theme_primary', '#4D698E')));
 if (!preg_match('/^#[0-9A-F]{6}$/', $admPrimary)) { $admPrimary = '#4D698E'; }
 $admR = hexdec(substr($admPrimary, 1, 2));
@@ -58,7 +59,7 @@ foreach ($menu as $gk => $group) {
     <meta name="robots" content="noindex,nofollow">
     <title><?= h($pageTitle) ?> - <?= h((string)config('site_name', 'ChatBBS')) ?> 管理后台</title>
     <script>try { if (localStorage.getItem('adm_theme') === 'dark') { document.documentElement.dataset.admTheme = 'dark'; } } catch (e) {}</script>
-    <link rel="stylesheet" href="<?= h(admin_asset('css/admin.css') . '?v=' . CB_VERSION) ?>">
+    <link rel="stylesheet" href="<?= h(admin_asset('css/admin.css') . '?v=' . CB_VERSION . '.' . (int)@filemtime(dirname(__DIR__) . '/assets/css/admin.css')) ?>">
     <style>:root{--adm-primary:<?= h($admPrimary) ?>;--adm-primary-dark:<?= h($admPrimaryDark) ?>;--adm-side-active:<?= h($admPrimary) ?>;--adm-radius:<?= (int)$admRadius ?>px;}</style>
 </head>
 <body>
@@ -70,6 +71,7 @@ foreach ($menu as $gk => $group) {
                 $badge = 0;
                 if ($it['key'] === 'reports') { $badge = $reports; }
                 elseif ($it['key'] === 'threads') { $badge = $threads; }
+                elseif ($it['key'] === 'shop_im') { $badge = $shopImUnread; }
                 ?>
                 <a class="adm-context-item<?= $it['key'] === $currentKey ? ' active' : '' ?>"
                    href="<?= h(admin_url((string)$it['url'])) ?>">
@@ -117,6 +119,9 @@ foreach ($menu as $gk => $group) {
             <?php if ($threads > 0): ?>
                 <a class="adm-btn sm warn" href="<?= h(admin_url('threads')) ?>">主题待审 <?= $threads ?></a>
             <?php endif; ?>
+            <?php if ($shopImUnread > 0): ?>
+                <a class="adm-btn sm warn" href="<?= h(admin_url('shop-im')) ?>">客服待回 <?= $shopImUnread ?></a>
+            <?php endif; ?>
             <img class="adm-avatar" src="<?= h(avatar_url($adminUser)) ?>" alt="">
             <span class="adm-user"><?= h((string)($adminUser['username'] ?? '')) ?></span>
             <form method="post" action="<?= h(admin_url('logout')) ?>" style="display:inline">
@@ -143,7 +148,7 @@ foreach ($menu as $gk => $group) {
             ?>
             <?php foreach ($admFlash as $ftype => $fmsg): ?>
                 <?php if ($fmsg): ?>
-                    <div class="adm-alert <?= h($ftype) ?>"><?= h((string)$fmsg) ?></div>
+                    <div class="adm-alert adm-flash <?= h($ftype) ?>"><?= h((string)$fmsg) ?></div>
                 <?php endif; ?>
             <?php endforeach; ?>
 
@@ -193,7 +198,7 @@ foreach ($menu as $gk => $group) {
     </div>
   </div>
 </div>
-<script src="<?= h(admin_asset('js/admin.js') . '?v=' . CB_VERSION) ?>"></script>
+<script src="<?= h(admin_asset('js/admin.js') . '?v=' . CB_VERSION . '.' . (int)@filemtime(dirname(__DIR__) . '/assets/js/admin.js')) ?>"></script>
 <script>
 /* 顶栏设置搜索：输入关键词即列出匹配菜单，回车跳第一项 */
 (function () {

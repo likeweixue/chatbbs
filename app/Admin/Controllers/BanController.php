@@ -10,6 +10,7 @@ use App\Core\Auth;
 use App\Core\Database;
 use App\Core\Request;
 use App\Models\Ban;
+use App\Models\Notification;
 
 /**
  * 小黑屋：封禁 / 禁言记录管理
@@ -80,6 +81,17 @@ class BanController extends BaseAdmin
         $op = Auth::user();
         $operator = ['id' => (int)($op['id'] ?? 0), 'name' => (string)($op['nickname'] ?? $op['username'] ?? '')];
         Ban::record((int)$user['id'], (string)$user['username'], $action, $note, $expire, $operator);
+        // 通知当事人：带上原因与到期时间，避免用户莫名无法发言 / 登录
+        $expireText = $expire !== '' ? '到期时间：' . $expire : '期限：永久';
+        Notification::safe(
+            (int)$user['id'],
+            'security',
+            $action === 'mute' ? '你已被禁言' : '你的账号已被封禁',
+            ($action === 'mute' ? '你暂时无法发言。' : '你的账号已被禁止访问。')
+                . ($note !== '' ? '原因：' . $note . '。' : '') . $expireText,
+            'notifications',
+            (int)$operator['id']
+        );
         // 同步更新用户状态
         if ($action === 'ban') {
             Database::update('users', ['status' => 2], 'id = ?', ['i' => (int)$user['id']]);
@@ -97,6 +109,14 @@ class BanController extends BaseAdmin
             Ban::unban((int)$row['user_id']);
             // 解封后恢复为正常用户组 / 状态（若不是管理员手动指定）
             Database::update('users', ['status' => 1, 'group_id' => 4], 'id = ?', ['i' => (int)$row['user_id']]);
+            Notification::safe(
+                (int)$row['user_id'],
+                'security',
+                '你的账号处罚已解除',
+                '你的账号已恢复正常使用。',
+                'notifications',
+                (int)(Auth::id() ?? 0)
+            );
             $this->log('小黑屋解封', (string)$row['username']);
         }
         $this->back('已解封');

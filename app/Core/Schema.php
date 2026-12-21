@@ -16,6 +16,70 @@ class Schema
     /** 当前是否需要同步的判断键（存在 settings 表） */
     private const KEY = 'schema_version';
 
+    /** 列存在性缓存（表名.列名 => bool） */
+    private static array $colCache = [];
+
+    /** 整表列清单缓存（表名 => [列名 => true]），一次查询拿全表，避免逐列查 information_schema */
+    private static array $tableCols = [];
+
+    /**
+     * 某表是否已经加载过列清单
+     */
+    private static function loadColumns(string $table): void
+    {
+        if (isset(self::$tableCols[$table])) {
+            return;
+        }
+        self::$tableCols[$table] = [];
+        try {
+            $rows = Database::fetchAll(
+                'SELECT COLUMN_NAME FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+                [Database::table($table)]
+            );
+            foreach ($rows as $r) {
+                self::$tableCols[$table][(string)$r['COLUMN_NAME']] = true;
+            }
+        } catch (\Throwable $e) {
+            self::$tableCols[$table] = [];
+        }
+    }
+
+    /**
+     * 某表是否存在指定列
+     *
+     * 用于「新增字段但站点还没跑过结构升级」的场景：写入前先探测，缺列则自动降级，
+     * 避免整个请求因为一个未知字段 500。
+     */
+    public static function hasColumn(string $table, string $col): bool
+    {
+        $key = $table . '.' . $col;
+        if (isset(self::$colCache[$key])) {
+            return self::$colCache[$key];
+        }
+        self::loadColumns($table);
+        // 列清单为空说明表还没建 / 查询失败：按"不存在"处理，让调用方跳过该字段
+        self::$colCache[$key] = !empty(self::$tableCols[$table]) && isset(self::$tableCols[$table][$col]);
+        return self::$colCache[$key];
+    }
+
+    /**
+     * 过滤出该表真实存在的字段（缺列时自动跳过）
+     *
+     * @param array<string,mixed> $data
+     * @return array<string,mixed>
+     */
+    public static function onlyExisting(string $table, array $data): array
+    {
+        $out = [];
+        foreach ($data as $k => $v) {
+            if (self::hasColumn($table, (string)$k)) {
+                $out[$k] = $v;
+            }
+        }
+        return $out;
+    }
+
     /**
      * 版本号不一致时自动补齐一次结构
      */
@@ -46,6 +110,83 @@ class Schema
      */
     private static function upgradeSettings(): void
     {
+        // RC52：菜单管理不再内置「签到 / 聊天 / 通知 / 用户中心」这 4 个菜单
+        // 它们在其他地方已有固定入口（签到、私信、通知、用户中心页），重复放在导航菜单里多余。
+        // 只按「标题 + 链接」精确匹配，每个目标最多删一条，绝不影响其它菜单。
+        if ((int)Settings::get('migration_rc52_remove_site_menus', 0) !== 1) {
+            try {
+                $targets = [
+                    ['签到', '/checkin'],
+                    ['聊天', '/pm'],
+                    ['通知', '/notifications'],
+                    ['用户中心', '/user'],
+                ];
+                $removed = [];
+                foreach ($targets as [$title, $url]) {
+                    $mid = (int)Database::value(
+                        'SELECT id FROM ' . Database::table('menus') . ' WHERE title = ? AND url IN (?, ?) ORDER BY id ASC LIMIT 1',
+                        [$title, $url, ltrim($url, '/')],
+                        0
+                    );
+                    if ($mid > 0 && !in_array($mid, $removed, true)) {
+                        $removed[] = $mid;
+                    }
+                }
+                if ($removed) {
+                    $in = implode(',', array_fill(0, count($removed), '?'));
+                    Database::query(
+                        'UPDATE ' . Database::table('menus') . " SET parent_id = 0 WHERE parent_id IN ($in)",
+                        $removed
+                    );
+                    Database::query(
+                        'DELETE FROM ' . Database::table('menus') . " WHERE id IN ($in)",
+                        $removed
+                    );
+                    $homeId = (int)Settings::get('home_menu_id', 0);
+                    if ($homeId > 0 && in_array($homeId, $removed, true)) {
+                        Settings::set('home_menu_id', '0');
+                    }
+                }
+            } catch (\Throwable $e) {
+                Logger::error('RC52 移除冗余菜单失败：' . $e->getMessage());
+            }
+            Settings::set('migration_rc52_remove_site_menus', 1);
+        }
+
+        // RC51：从「菜单管理」中移除内置的「管理后台」菜单项
+        // 后台入口固定在头像下拉菜单（is_admin() 时恒定显示），无需也不应再占一条导航菜单；
+        // 新安装已不再写入该菜单，这里清理老站点历史数据。
+        if ((int)Settings::get('migration_rc51_remove_admin_menu', 0) !== 1) {
+            try {
+                $rows = Database::fetchAll('SELECT id, url, parent_id FROM ' . Database::table('menus'));
+                $removed = [];
+                foreach ($rows as $r) {
+                    if (is_admin_menu_url((string)($r['url'] ?? ''))) {
+                        $removed[] = (int)$r['id'];
+                    }
+                }
+                if ($removed) {
+                    $in = implode(',', array_fill(0, count($removed), '?'));
+                    // 若它下面挂了子菜单，先提升为顶级菜单，避免子菜单跟着失联
+                    Database::query(
+                        'UPDATE ' . Database::table('menus') . " SET parent_id = 0 WHERE parent_id IN ($in)",
+                        $removed
+                    );
+                    Database::query(
+                        'DELETE FROM ' . Database::table('menus') . " WHERE id IN ($in)",
+                        $removed
+                    );
+                    $homeId = (int)Settings::get('home_menu_id', 0);
+                    if ($homeId > 0 && in_array($homeId, $removed, true)) {
+                        Settings::set('home_menu_id', '0');
+                    }
+                }
+            } catch (\Throwable $e) {
+                Logger::error('RC51 移除管理后台菜单失败：' . $e->getMessage());
+            }
+            Settings::set('migration_rc51_remove_admin_menu', 1);
+        }
+
         if ((int)Settings::get('migration_beta23_tabs', 0) !== 1) {
             $items = json_decode((string)Settings::get('thread_tabs', ''), true);
             if (is_array($items)) {
@@ -110,6 +251,25 @@ class Schema
                 Logger::error('RC45 圈子板块补建失败：' . $e->getMessage());
             }
             Settings::set('migration_rc45_circle_forum', 1);
+        }
+
+        // 管理员专属标签：把内置的「公告」标签标记为仅管理员可用（一次性，不覆盖管理员后续改动）
+        if ((int)Settings::get('migration_admin_only_tags', 0) !== 1) {
+            try {
+                if (self::hasColumn('tags', 'admin_only')) {
+                    foreach (['公告', 'announcement'] as $tagName) {
+                        Database::update(
+                            'tags',
+                            ['admin_only' => 1],
+                            'name = ?',
+                            ['n' => $tagName]
+                        );
+                    }
+                }
+            } catch (\Throwable $e) {
+                Logger::error('管理员专属标签迁移失败：' . $e->getMessage());
+            }
+            Settings::set('migration_admin_only_tags', 1);
         }
 
         // RC35：经典皮肤升级为独立主题；原 theme_skin=classic 的站点自动切到 classic 主题
@@ -442,6 +602,8 @@ class Schema
                   `group_id` int unsigned NOT NULL DEFAULT 0,
                   `user_id` int unsigned NOT NULL DEFAULT 0,
                   `content` text,
+                  `recalled_at` datetime DEFAULT NULL,
+                  `deleted` tinyint(1) NOT NULL DEFAULT 0,
                   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
                   PRIMARY KEY (`id`), KEY `idx_group` (`group_id`,`id`)',
             // 圈子：兴趣小组（每个圈子对应一个隐藏板块存放讨论帖）
@@ -468,6 +630,18 @@ class Schema
                   PRIMARY KEY (`id`),
                   UNIQUE KEY `uk_circle_user` (`circle_id`,`user_id`),
                   KEY `idx_user` (`user_id`)',
+            // 圈子加入申请（is_open = 0 时需圈主审核）
+            'circle_requests' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `circle_id` int unsigned NOT NULL DEFAULT 0,
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `note` varchar(200) NOT NULL DEFAULT \'\',
+                  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT \'0待处理 1已通过 2已拒绝\',
+                  `handled_by` int unsigned NOT NULL DEFAULT 0,
+                  `handled_at` datetime DEFAULT NULL,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  UNIQUE KEY `uk_circle_user` (`circle_id`,`user_id`),
+                  KEY `idx_circle_status` (`circle_id`,`status`)',
             // 帖子付费面板购买记录
             'thread_purchases' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
                   `user_id` int unsigned NOT NULL DEFAULT 0,
@@ -485,6 +659,8 @@ class Schema
                   `slug` varchar(200) NOT NULL DEFAULT \'\',
                   `content` mediumtext,
                   `content_text` text,
+                  `content_md` mediumtext COMMENT \'Markdown 源码\',
+                  `content_format` varchar(16) NOT NULL DEFAULT \'rich\' COMMENT \'rich 富文本 / markdown\',
                   `category_id` int unsigned NOT NULL DEFAULT 0,
                   `tags` varchar(255) NOT NULL DEFAULT \'\',
                   `status` tinyint(1) NOT NULL DEFAULT 1,
@@ -516,6 +692,312 @@ class Schema
                   PRIMARY KEY (`id`),
                   KEY `idx_status` (`status`,`id`),
                   KEY `idx_user` (`user_id`)',
+
+            // ---------- 商城 ----------
+            // 商品分类
+            'shop_categories' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `name` varchar(80) NOT NULL DEFAULT \'\',
+                  `slug` varchar(80) NOT NULL DEFAULT \'\',
+                  `icon` varchar(255) NOT NULL DEFAULT \'\',
+                  `sort_order` int NOT NULL DEFAULT 0,
+                  `visible` tinyint(1) NOT NULL DEFAULT 1,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  UNIQUE KEY `uk_slug` (`slug`),
+                  KEY `idx_visible` (`visible`,`sort_order`)',
+            // 商家店铺（多商户）
+            'shop_shops' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `username` varchar(80) NOT NULL DEFAULT \'\',
+                  `name` varchar(100) NOT NULL DEFAULT \'\',
+                  `logo` varchar(500) NOT NULL DEFAULT \'\',
+                  `description` varchar(500) NOT NULL DEFAULT \'\',
+                  `contact` varchar(120) NOT NULL DEFAULT \'\',
+                  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT \'0待审核 1正常 2禁用\',
+                  `reject_reason` varchar(255) NOT NULL DEFAULT \'\',
+                  `commission_rate` decimal(5,2) NOT NULL DEFAULT -1.00 COMMENT \'-1 使用平台默认\',
+                  `balance` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `total_sales` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_user` (`user_id`),
+                  KEY `idx_status` (`status`)',
+            // 商品 SKU（规格）
+            'shop_item_skus' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `item_id` int unsigned NOT NULL DEFAULT 0,
+                  `name` varchar(120) NOT NULL DEFAULT \'\',
+                  `price` decimal(10,2) NOT NULL DEFAULT 0.00,
+                  `stock` int NOT NULL DEFAULT 0,
+                  `image` varchar(500) NOT NULL DEFAULT \'\',
+                  `sales` int unsigned NOT NULL DEFAULT 0,
+                  `sort_order` int NOT NULL DEFAULT 0,
+                  `status` tinyint(1) NOT NULL DEFAULT 1,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_item` (`item_id`,`status`)',
+            // 运费模板
+            'shop_shipping_templates' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `shop_id` int unsigned NOT NULL DEFAULT 0,
+                  `name` varchar(60) NOT NULL DEFAULT \'\',
+                  `base_fee` decimal(10,2) NOT NULL DEFAULT 0.00,
+                  `free_threshold` decimal(10,2) NOT NULL DEFAULT 0.00 COMMENT \'满额包邮，0 不包邮\',
+                  `regions` text COMMENT \'按地区加价 JSON: [{"areas":"广东,北京","fee":5}]\',
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_shop` (`shop_id`)',
+            // 购物车
+            'shop_carts' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `item_id` int unsigned NOT NULL DEFAULT 0,
+                  `sku_id` int unsigned NOT NULL DEFAULT 0,
+                  `quantity` int unsigned NOT NULL DEFAULT 1,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  UNIQUE KEY `uk_user_sku` (`user_id`,`item_id`,`sku_id`),
+                  KEY `idx_user` (`user_id`)',
+            // 收货地址
+            'shop_addresses' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `name` varchar(60) NOT NULL DEFAULT \'\',
+                  `phone` varchar(30) NOT NULL DEFAULT \'\',
+                  `province` varchar(40) NOT NULL DEFAULT \'\',
+                  `city` varchar(40) NOT NULL DEFAULT \'\',
+                  `district` varchar(40) NOT NULL DEFAULT \'\',
+                  `address` varchar(255) NOT NULL DEFAULT \'\',
+                  `zip` varchar(20) NOT NULL DEFAULT \'\',
+                  `is_default` tinyint(1) NOT NULL DEFAULT 0,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_user` (`user_id`)',
+            // 订单
+            'shop_orders' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `order_no` varchar(40) NOT NULL DEFAULT \'\',
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `shop_id` int unsigned NOT NULL DEFAULT 0,
+                  `seller_id` int unsigned NOT NULL DEFAULT 0,
+                  `status` varchar(20) NOT NULL DEFAULT \'pending\' COMMENT \'pending/paid/shipped/completed/cancelled/refunding/refunded\',
+                  `goods_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `shipping_fee` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `discount_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `pay_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `coupon_id` int unsigned NOT NULL DEFAULT 0,
+                  `coupon_claim_id` int unsigned NOT NULL DEFAULT 0,
+                  `payment_method` varchar(20) NOT NULL DEFAULT \'\',
+                  `pay_trade_no` varchar(80) NOT NULL DEFAULT \'\',
+                  `contact_name` varchar(60) NOT NULL DEFAULT \'\',
+                  `contact_phone` varchar(30) NOT NULL DEFAULT \'\',
+                  `address_text` varchar(500) NOT NULL DEFAULT \'\',
+                  `address_json` text,
+                  `remark` varchar(255) NOT NULL DEFAULT \'\',
+                  `tracking_company` varchar(60) NOT NULL DEFAULT \'\',
+                  `tracking_no` varchar(80) NOT NULL DEFAULT \'\',
+                  `paid_at` datetime DEFAULT NULL,
+                  `shipped_at` datetime DEFAULT NULL,
+                  `completed_at` datetime DEFAULT NULL,
+                  `cancelled_at` datetime DEFAULT NULL,
+                  `expire_at` datetime DEFAULT NULL COMMENT \'未支付超时时间\',
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  UNIQUE KEY `uk_order_no` (`order_no`),
+                  KEY `idx_user` (`user_id`,`id`),
+                  KEY `idx_shop` (`shop_id`,`id`),
+                  KEY `idx_status` (`status`,`id`),
+                  KEY `idx_expire` (`status`,`expire_at`)',
+            // 订单商品明细
+            'shop_order_items' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `order_id` int unsigned NOT NULL DEFAULT 0,
+                  `item_id` int unsigned NOT NULL DEFAULT 0,
+                  `sku_id` int unsigned NOT NULL DEFAULT 0,
+                  `title` varchar(150) NOT NULL DEFAULT \'\',
+                  `sku_name` varchar(120) NOT NULL DEFAULT \'\',
+                  `image` varchar(500) NOT NULL DEFAULT \'\',
+                  `price` decimal(10,2) NOT NULL DEFAULT 0.00,
+                  `quantity` int unsigned NOT NULL DEFAULT 1,
+                  `subtotal` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `reviewed` tinyint(1) NOT NULL DEFAULT 0,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_order` (`order_id`)',
+            // 订单日志
+            'shop_order_logs' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `order_id` int unsigned NOT NULL DEFAULT 0,
+                  `action` varchar(30) NOT NULL DEFAULT \'\',
+                  `note` varchar(255) NOT NULL DEFAULT \'\',
+                  `operator_id` int unsigned NOT NULL DEFAULT 0,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_order` (`order_id`,`id`)',
+            // 支付记录
+            'shop_payments' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `order_id` int unsigned NOT NULL DEFAULT 0,
+                  `trade_no` varchar(64) NOT NULL DEFAULT \'\',
+                  `gateway` varchar(20) NOT NULL DEFAULT \'\',
+                  `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT \'0待支付 1已支付\',
+                  `raw` text,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `paid_at` datetime DEFAULT NULL,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_order` (`order_id`),
+                  KEY `idx_trade` (`trade_no`)',
+            // 优惠券
+            'shop_coupons' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `shop_id` int unsigned NOT NULL DEFAULT 0,
+                  `title` varchar(100) NOT NULL DEFAULT \'\',
+                  `type` varchar(10) NOT NULL DEFAULT \'fixed\' COMMENT \'fixed 满减 / percent 百分比减免\',
+                  `value` decimal(10,2) NOT NULL DEFAULT 0.00,
+                  `min_amount` decimal(10,2) NOT NULL DEFAULT 0.00,
+                  `total` int NOT NULL DEFAULT 0 COMMENT \'发行量，0 不限\',
+                  `claimed` int NOT NULL DEFAULT 0,
+                  `per_user` int NOT NULL DEFAULT 1,
+                  `start_at` datetime DEFAULT NULL,
+                  `end_at` datetime DEFAULT NULL,
+                  `status` tinyint(1) NOT NULL DEFAULT 1,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_status` (`status`,`id`)',
+            'shop_coupon_claims' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `coupon_id` int unsigned NOT NULL DEFAULT 0,
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT \'0未使用 1已使用 2作废\',
+                  `order_id` int unsigned NOT NULL DEFAULT 0,
+                  `used_at` datetime DEFAULT NULL,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_user` (`user_id`,`status`),
+                  KEY `idx_coupon` (`coupon_id`)',
+            // 收藏
+            'shop_favorites' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `item_id` int unsigned NOT NULL DEFAULT 0,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  UNIQUE KEY `uk_user_item` (`user_id`,`item_id`),
+                  KEY `idx_item` (`item_id`)',
+            // 评价
+            'shop_reviews' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `order_id` int unsigned NOT NULL DEFAULT 0,
+                  `order_item_id` int unsigned NOT NULL DEFAULT 0,
+                  `item_id` int unsigned NOT NULL DEFAULT 0,
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `username` varchar(80) NOT NULL DEFAULT \'\',
+                  `rating` tinyint(1) NOT NULL DEFAULT 5,
+                  `content` varchar(500) NOT NULL DEFAULT \'\',
+                  `images` text,
+                  `anonymous` tinyint(1) NOT NULL DEFAULT 0,
+                  `status` tinyint(1) NOT NULL DEFAULT 1,
+                  `reply` varchar(500) NOT NULL DEFAULT \'\',
+                  `reply_at` datetime DEFAULT NULL,
+                  `append_content` varchar(500) NOT NULL DEFAULT \'\',
+                  `append_images` text,
+                  `append_at` datetime DEFAULT NULL,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  UNIQUE KEY `uk_order_item` (`order_item_id`),
+                  KEY `idx_item` (`item_id`,`status`)',
+            // 退款 / 售后
+            'shop_refunds' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `order_id` int unsigned NOT NULL DEFAULT 0,
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `shop_id` int unsigned NOT NULL DEFAULT 0,
+                  `type` varchar(10) NOT NULL DEFAULT \'refund\' COMMENT \'refund 仅退款 / return 退货退款\',
+                  `reason` varchar(100) NOT NULL DEFAULT \'\',
+                  `description` varchar(500) NOT NULL DEFAULT \'\',
+                  `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT \'0待处理 1已同意并退款 2已拒绝 3已撤销\',
+                  `order_status_before` varchar(20) NOT NULL DEFAULT \'\',
+                  `seller_note` varchar(255) NOT NULL DEFAULT \'\',
+                  `handled_by` int unsigned NOT NULL DEFAULT 0,
+                  `handled_at` datetime DEFAULT NULL,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_order` (`order_id`),
+                  KEY `idx_status` (`status`,`id`)',
+            // 商家提现
+            'shop_withdraws' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `shop_id` int unsigned NOT NULL DEFAULT 0,
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `account_type` varchar(20) NOT NULL DEFAULT \'alipay\',
+                  `account` varchar(120) NOT NULL DEFAULT \'\',
+                  `account_name` varchar(80) NOT NULL DEFAULT \'\',
+                  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT \'0待处理 1已打款 2已拒绝\',
+                  `note` varchar(255) NOT NULL DEFAULT \'\',
+                  `handled_by` int unsigned NOT NULL DEFAULT 0,
+                  `handled_at` datetime DEFAULT NULL,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_shop` (`shop_id`),
+                  KEY `idx_status` (`status`,`id`)',
+            // 商家余额流水
+            'shop_balance_logs' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `shop_id` int unsigned NOT NULL DEFAULT 0,
+                  `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `balance` decimal(12,2) NOT NULL DEFAULT 0.00,
+                  `type` varchar(20) NOT NULL DEFAULT \'other\',
+                  `note` varchar(255) NOT NULL DEFAULT \'\',
+                  `related_id` int unsigned NOT NULL DEFAULT 0,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_shop` (`shop_id`,`id`)',
+            // 商城投诉 / 平台介入
+            'shop_complaints' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `user_id` int unsigned NOT NULL DEFAULT 0,
+                  `shop_id` int unsigned NOT NULL DEFAULT 0,
+                  `seller_id` int unsigned NOT NULL DEFAULT 0,
+                  `order_id` int unsigned NOT NULL DEFAULT 0,
+                  `item_id` int unsigned NOT NULL DEFAULT 0,
+                  `type` varchar(20) NOT NULL DEFAULT \'other\' COMMENT \'fraud 欺诈 / refund 退款纠纷 / quality 商品问题 / service 服务态度 / other 其他\',
+                  `title` varchar(120) NOT NULL DEFAULT \'\',
+                  `content` text,
+                  `evidence` text,
+                  `contact` varchar(120) NOT NULL DEFAULT \'\',
+                  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT \'0待处理 1处理中 2已处理 3已驳回\',
+                  `reply` text,
+                  `handled_by` int unsigned NOT NULL DEFAULT 0,
+                  `handled_at` datetime DEFAULT NULL,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_user` (`user_id`,`id`),
+                  KEY `idx_shop` (`shop_id`,`id`),
+                  KEY `idx_order` (`order_id`),
+                  KEY `idx_status` (`status`,`id`)',
+            // 商城在线消息：会话（item 买卖咨询 / service 平台客服）
+            'shop_conversations' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `type` varchar(16) NOT NULL DEFAULT \'item\' COMMENT \'item 买卖咨询 / service 平台客服\',
+                  `user_id` int unsigned NOT NULL DEFAULT 0 COMMENT \'买家 / 咨询用户\',
+                  `target_id` int unsigned NOT NULL DEFAULT 0 COMMENT \'卖家；平台客服为 0\',
+                  `shop_id` int unsigned NOT NULL DEFAULT 0,
+                  `item_id` int unsigned NOT NULL DEFAULT 0,
+                  `order_id` int unsigned NOT NULL DEFAULT 0,
+                  `last_message_id` int unsigned NOT NULL DEFAULT 0,
+                  `last_message` varchar(500) NOT NULL DEFAULT \'\',
+                  `last_sender_id` int unsigned NOT NULL DEFAULT 0,
+                  `last_at` datetime DEFAULT NULL,
+                  `user_unread` int unsigned NOT NULL DEFAULT 0,
+                  `target_unread` int unsigned NOT NULL DEFAULT 0,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  UNIQUE KEY `uk_pair` (`type`,`user_id`,`target_id`,`shop_id`),
+                  KEY `idx_user` (`user_id`,`last_at`),
+                  KEY `idx_target` (`target_id`,`last_at`),
+                  KEY `idx_type` (`type`,`last_at`)',
+            // 商城在线消息：消息明细
+            'shop_messages' => '`id` int unsigned NOT NULL AUTO_INCREMENT,
+                  `conversation_id` int unsigned NOT NULL DEFAULT 0,
+                  `sender_id` int unsigned NOT NULL DEFAULT 0,
+                  `receiver_id` int unsigned NOT NULL DEFAULT 0,
+                  `sender_role` varchar(16) NOT NULL DEFAULT \'user\' COMMENT \'user 买家 / seller 卖家 / admin 平台客服 / system 系统\',
+                  `content` text,
+                  `is_read` tinyint(1) NOT NULL DEFAULT 0,
+                  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (`id`),
+                  KEY `idx_conv` (`conversation_id`,`id`),
+                  KEY `idx_conv_read` (`conversation_id`,`is_read`)',
         ];
     }
 
@@ -557,6 +1039,8 @@ class Schema
             ['posts', 'content_md', 'mediumtext COMMENT \'Markdown 源码\''],
             ['threads', 'content_format', 'varchar(16) NOT NULL DEFAULT \'rich\' COMMENT \'rich 富文本 / markdown\''],
             ['posts', 'content_format', 'varchar(16) NOT NULL DEFAULT \'rich\' COMMENT \'rich 富文本 / markdown\''],
+            ['blog_posts', 'content_md', 'mediumtext COMMENT \'Markdown 源码\''],
+            ['blog_posts', 'content_format', 'varchar(16) NOT NULL DEFAULT \'rich\' COMMENT \'rich 富文本 / markdown\''],
             ['users', 'lan_discover', 'tinyint(1) NOT NULL DEFAULT 0 COMMENT \'允许附近的人发现我\''],
             ['users', 'guestbook_enable', 'tinyint(1) NOT NULL DEFAULT 1 COMMENT \'允许他人在个人主页留言\''],
             ['user_certifications', 'image', 'varchar(500) NOT NULL DEFAULT \'\' COMMENT \'认证图片\''],
@@ -569,12 +1053,59 @@ class Schema
             ['forums', 'forum_columns', 'tinyint NOT NULL DEFAULT 0 COMMENT \'子板块每行列数，0 为列表\''],
             // 帖子回复楼中楼
             ['posts', 'reply_to', 'int NOT NULL DEFAULT 0 COMMENT \'楼中楼：回复的目标楼层 ID\''],
+            // 楼中楼的根楼层（主楼层 ID）：支持"对回复的回复"无限套娃，展示时仍归到最外层楼层下
+            ['posts', 'reply_root', 'int NOT NULL DEFAULT 0 COMMENT \'楼中楼所属主楼层 ID\''],
+            ['posts', 'reply_to_name', 'varchar(80) NOT NULL DEFAULT \'\' COMMENT \'被回复者昵称快照\''],
             // 帖子版权许可证（license_options() 预设 key；custom 时内容存 license_custom）
             ['threads', 'is_announce', 'tinyint(1) NOT NULL DEFAULT 0 COMMENT \'板块公告\''],
             ['threads', 'paid_price', 'decimal(10,2) NOT NULL DEFAULT 0.00 COMMENT \'付费面板价格\''],
             ['threads', 'paid_content', 'text COMMENT \'付费面板内容\''],
             ['threads', 'license', 'varchar(20) NOT NULL DEFAULT \'\' COMMENT \'版权许可证 key，空为未声明\''],
             ['threads', 'license_custom', 'varchar(500) NOT NULL DEFAULT \'\' COMMENT \'自定义版权说明\''],
+            // 圈子管理中心：公告 / 圈规
+            ['circles', 'notice', 'varchar(500) NOT NULL DEFAULT \'\' COMMENT \'圈子公告\''],
+            ['circles', 'rules', 'text COMMENT \'入圈须知 / 圈规\''],
+            // 圈子运营：审核拒绝原因 / 推荐位 / 排序权重
+            ['circles', 'reject_reason', 'varchar(255) NOT NULL DEFAULT \'\' COMMENT \'审核拒绝原因\''],
+            ['circles', 'is_recommend', 'tinyint(1) NOT NULL DEFAULT 0 COMMENT \'是否推荐圈子\''],
+            ['circles', 'sort_order', 'int NOT NULL DEFAULT 0 COMMENT \'排序权重，越大越靠前\''],
+            // 软删除追踪：谁删的 / 什么时候删的
+            // 作者自删时 deleted_by = 作者本人；管理员/版主处理时为操作者 ID。
+            // 前台回收站只允许"自己删的内容"自助恢复，管理员处理的内容必须由管理员恢复。
+            ['threads', 'deleted_by', 'int unsigned NOT NULL DEFAULT 0 COMMENT \'删除操作者 ID（软删除）\''],
+            ['threads', 'deleted_at', 'datetime DEFAULT NULL COMMENT \'移入回收站时间\''],
+            ['posts', 'deleted_by', 'int unsigned NOT NULL DEFAULT 0 COMMENT \'删除操作者 ID（软删除）\''],
+            ['posts', 'deleted_at', 'datetime DEFAULT NULL COMMENT \'移入回收站时间\''],
+            ['says', 'deleted_by', 'int unsigned NOT NULL DEFAULT 0 COMMENT \'删除操作者 ID（软删除）\''],
+            ['says', 'deleted_at', 'datetime DEFAULT NULL COMMENT \'移入回收站时间\''],
+            // 帖子标记按版块启用：问答类版块才让用户发帖时选"已解决/待解决"等状态标记
+            ['forums', 'thread_mark_enable', 'tinyint(1) NOT NULL DEFAULT 0 COMMENT \'是否允许发帖时选择帖子标记\''],
+            ['forums', 'thread_mark_ids', 'varchar(255) NOT NULL DEFAULT \'\' COMMENT \'可用帖子标记ID列表，逗号分隔，空为不限\''],
+            // 聊天消息撤回 / 删除（QQ 机制：2 分钟内撤回；群主可删任意群消息）
+            ['private_messages', 'recalled_at', 'datetime DEFAULT NULL COMMENT \'撤回时间\''],
+            ['private_messages', 'deleted', 'tinyint(1) NOT NULL DEFAULT 0 COMMENT \'是否已删除\''],
+            ['chat_group_messages', 'recalled_at', 'datetime DEFAULT NULL COMMENT \'撤回时间\''],
+            ['chat_group_messages', 'deleted', 'tinyint(1) NOT NULL DEFAULT 0 COMMENT \'是否已删除\''],
+            // 标签：管理员专属（公告等），仅管理员可用；普通用户发帖时不可选、不可自建同名
+            ['tags', 'admin_only', 'tinyint(1) NOT NULL DEFAULT 0 COMMENT \'仅管理员可用：1 是 / 0 否\''],
+            // ---------- 商城商品扩展 ----------
+            ['shop_items', 'category_id', 'int unsigned NOT NULL DEFAULT 0 COMMENT \'分类 ID\''],
+            ['shop_items', 'shop_id', 'int unsigned NOT NULL DEFAULT 0 COMMENT \'所属商家店铺，0 为平台自营\''],
+            ['shop_items', 'images', 'text COMMENT \'商品图集 JSON 数组\''],
+            ['shop_items', 'content', 'mediumtext COMMENT \'商品详情富文本\''],
+            ['shop_items', 'content_text', 'text COMMENT \'详情纯文本\''],
+            ['shop_items', 'sales', 'int unsigned NOT NULL DEFAULT 0 COMMENT \'已售数量\''],
+            ['shop_items', 'views', 'int unsigned NOT NULL DEFAULT 0 COMMENT \'浏览量\''],
+            ['shop_items', 'audit_status', 'tinyint(1) NOT NULL DEFAULT 1 COMMENT \'0待审核 1通过 2拒绝\''],
+            ['shop_items', 'reject_reason', 'varchar(255) NOT NULL DEFAULT \'\' COMMENT \'审核拒绝原因\''],
+            ['shop_items', 'shipping_template_id', 'int unsigned NOT NULL DEFAULT 0 COMMENT \'运费模板 ID\''],
+            ['shop_items', 'shipping_fee', 'decimal(10,2) NOT NULL DEFAULT 0.00 COMMENT \'固定运费\''],
+            // ---------- 商城订单超时 / 评价增强 ----------
+            ['shop_orders', 'expire_at', 'datetime DEFAULT NULL COMMENT \'未支付超时时间\''],
+            ['shop_reviews', 'reply_at', 'datetime DEFAULT NULL COMMENT \'商家回复时间\''],
+            ['shop_reviews', 'append_content', 'varchar(500) NOT NULL DEFAULT \'\' COMMENT \'追评内容\''],
+            ['shop_reviews', 'append_images', 'text COMMENT \'追评图片\''],
+            ['shop_reviews', 'append_at', 'datetime DEFAULT NULL COMMENT \'追评时间\''],
         ];
     }
 }

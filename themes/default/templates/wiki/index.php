@@ -27,7 +27,7 @@
     <?php foreach ($pages as $page): ?>
       <a class="cb-wiki-card" href="<?= h(url('wiki/' . $page['slug'])) ?>">
         <b><?= h((string)$page['title']) ?></b>
-        <span><?= h(str_cut((string)$page['content_text'], 90)) ?></span>
+        <span><?= emoji_in_content(h(str_cut((string)$page['content_text'], 90))) ?></span>
         <em><?= h((string)($page['nickname'] ?: $page['username'] ?: '匿名')) ?> · <?= h(time_ago((string)$page['updated_at'])) ?></em>
       </a>
     <?php endforeach; ?>

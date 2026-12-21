@@ -32,7 +32,7 @@ $errors = [];
 $success = '';
 
 $lockFile = CB_DATA . '/install.lock';
-if (is_file($lockFile) && $step !== 6) {
+if (is_file($lockFile) && $step !== 5) {
     render_install_page('已经安装完成', '<div class="notice notice-success">ChatBBS 已经安装完成。如需重新安装，请先删除 <code>data/install.lock</code> 文件。</div>
     <div class="actions"><a class="btn primary" href="' . guess_site_url() . '">进入站点</a></div>');
     exit;
@@ -138,7 +138,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = '存在不满足的安装条件，请先修复后再继续。';
         } else {
             $_SESSION['inst']['env'] = true;
-            header('Location: index.php?step=4');
+            header('Location: index.php?step=3');
             exit;
         }
     }
@@ -166,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'host' => $host, 'port' => $port, 'database' => $name,
                     'username' => $user, 'password' => $pass, 'prefix' => $prefix, 'charset' => 'utf8mb4',
                 ];
-                header('Location: index.php?step=5');
+                header('Location: index.php?step=4');
                 exit;
             } catch (Throwable $e) {
                 $errors[] = '数据库连接失败：' . $e->getMessage();
@@ -177,7 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($act === 'admin') {
         $db = $_SESSION['inst']['db'] ?? null;
         if (!$db) {
-            header('Location: index.php?step=4');
+            header('Location: index.php?step=3');
             exit;
         }
         $siteName = trim((string)($_POST['site_name'] ?? 'ChatBBS'));
@@ -285,7 +285,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'site_url' => rtrim($siteUrl, '/'),
                     'username' => $username,
                 ];
-                header('Location: index.php?step=6');
+                header('Location: index.php?step=5');
                 exit;
             } catch (Throwable $e) {
                 $errors[] = '安装失败：' . $e->getMessage();
@@ -300,12 +300,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 function render_install_page(string $title, string $body, int $step = 0, array $errors = []): void
 {
     $steps = [
-        1 => '介绍',
-        2 => '欢迎使用',
-        3 => '环境检测',
-        4 => '设置数据库',
-        5 => '设置管理员',
-        6 => '安装完成',
+        1 => '欢迎使用',
+        2 => '环境检测',
+        3 => '设置数据库',
+        4 => '设置管理员',
+        5 => '安装完成',
     ];
     $stepper = '';
     if ($step > 0) {
@@ -320,18 +319,25 @@ function render_install_page(string $title, string $body, int $step = 0, array $
     if ($errors) {
         $errHtml = '<div class="notice notice-error"><ul><li>' . implode('</li><li>', array_map('htmlspecialchars', $errors)) . '</li></ul></div>';
     }
+    $logo = '<svg width="180" height="48" viewBox="0 0 200 48" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="6" width="36" height="36" rx="10" fill="#4D698E"/>
+      <path d="M11 17h16M11 24h16M11 31h10" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+      <text x="46" y="32" font-size="22" font-weight="700" fill="#1f2329" font-family="sans-serif">ChatBBS</text>
+    </svg>';
     echo '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>' . htmlspecialchars($title) . ' - ChatBBS 安装</title>
 <style>' . install_css() . '</style>
 </head><body class="gateway-page">
 <div class="gateway-wrapper">
+  <div class="halo-logo">' . $logo . '</div>
   <div class="halo-form-wrapper">
     <h1 class="form-title">' . htmlspecialchars($title) . '</h1>
     ' . $stepper . '
     ' . $errHtml . '
     ' . $body . '
   </div>
+  <div class="install-footer">ChatBBS v' . CB_VERSION . ' · PHP + MySQL 社区论坛系统</div>
 </div>
 </body></html>';
     exit;
@@ -347,12 +353,13 @@ function install_css(): string
 *{box-sizing:border-box}
 body.gateway-page{
   margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-  background:#eef0f3;
+  background:linear-gradient(180deg,#f2f6fc 0%,#f7f8fa 100%);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
   color:var(--color-text);-webkit-font-smoothing:antialiased;
 }
-.gateway-wrapper{width:100%;max-width:1120px;padding:40px 24px}
-.halo-form-wrapper{background:#fff;border-radius:0;padding:40px 48px;box-shadow:0 10px 40px rgba(20,30,50,.12);border:1px solid #e3e6ea}
+.gateway-wrapper{width:100%;max-width:560px;padding:32px 16px}
+.halo-logo{display:flex;justify-content:center;margin-bottom:24px}
+.halo-form-wrapper{background:#fff;border-radius:14px;padding:32px;box-shadow:0 8px 32px rgba(20,30,50,.08);border:1px solid #eef0f4}
 .form-title{margin:0 0 20px;font-size:22px;font-weight:600;text-align:center}
 .steps{list-style:none;display:flex;padding:0;margin:0 0 24px;gap:4px}
 .steps li{flex:1;text-align:center;font-size:12px;color:#a9aeb8;display:flex;flex-direction:column;align-items:center;gap:6px}
@@ -361,33 +368,14 @@ body.gateway-page{
 .steps li.active .dot{border-color:var(--color-primary);background:var(--color-primary);color:#fff;font-weight:600}
 .steps li.done{color:#52c41a}
 .steps li.done .dot{border-color:#52c41a;background:#52c41a;color:#fff}
-.form-item{position:relative;margin-bottom:16px}
-/* Flarum 风格 FormControl：无边框浅灰底，字段名直接放进 placeholder */
-.form-item .FormControl{
-  display:block;width:100%;height:46px;padding:0 14px;
-  font-size:14px;line-height:1.4;font-family:inherit;color:var(--color-text);
-  background:#edf0f5;border:0;border-radius:4px;
-  box-shadow:inset 0 1px 4px rgba(16,24,40,.08);
-  transition:background .15s,box-shadow .15s;
-  -webkit-appearance:none;appearance:none;outline:0;
+.form-item{margin-bottom:16px}
+.form-item label{display:block;font-size:13px;color:var(--color-text-sub);margin-bottom:6px}
+.form-item .form-input input,.form-item .form-input select{
+  width:100%;height:40px;padding:0 12px;border:1px solid var(--color-border);border-radius:var(--rounded-lg);
+  font-size:14px;outline:none;transition:border-color .15s;background:#fff;color:var(--color-text);
 }
-.form-item .FormControl::placeholder{color:#9aa3b0;opacity:1}
-.form-item .FormControl:focus{
-  background:#fff;
-  box-shadow:0 0 0 3px rgba(77,105,142,.2),inset 0 1px 2px rgba(16,24,40,.04);
-}
-.form-item .FormControl:disabled{background:#edf0f5;cursor:not-allowed}
-.form-item .FormControl.with-tip{padding-right:200px}
-/* 提示文字放进输入框内部右侧，不占额外高度也不影响点击 */
-.form-item .tip{
-  position:absolute;right:14px;top:23px;transform:translateY(-50%);margin:0;
-  font-size:12px;color:#9aa3b0;line-height:1;pointer-events:none;
-  max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-@media (max-width:640px){
-  .form-item .FormControl.with-tip{padding-right:130px}
-  .form-item .tip{max-width:115px;font-size:11px}
-}
+.form-item .form-input input:focus{border-color:var(--color-primary)}
+.form-item .tip{font-size:12px;color:#a9aeb8;margin-top:4px}
 button,.btn{
   display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 20px;border:none;
   border-radius:var(--rounded-lg);background:var(--color-primary);color:#fff;font-size:14px;cursor:pointer;
@@ -407,14 +395,11 @@ button:hover{opacity:.9}
 .tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px}
 .tag.ok{background:#f6ffed;color:#389e0d}
 .tag.no{background:#fff1f0;color:#cf1322}
-.license{background:transparent;border:0;border-radius:0;padding:0;margin-bottom:20px;
-  font-size:13px;line-height:1.85;color:var(--color-text-sub);white-space:pre-wrap;overflow:visible}
-.license::-webkit-scrollbar{display:none}
-.intro-section{margin-bottom:24px}
-.intro-section h2{margin:0 0 8px;font-size:15px;font-weight:600;color:var(--color-text)}
-.intro-section p{margin:0;font-size:14px;line-height:1.9;color:var(--color-text-sub)}
-.intro-section a{color:var(--color-primary);text-decoration:underline}
-.intro-values{font-size:14px;line-height:1.9;color:var(--color-text-sub);margin:0}
+.license{background:#fafbfc;border:1px solid var(--color-border);border-radius:var(--rounded-lg);padding:16px;
+  font-size:13px;line-height:1.9;color:var(--color-text-sub);max-height:200px;overflow:auto;margin-bottom:16px}
+.form-item-compact{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--color-text-sub);margin-bottom:16px}
+.form-item-compact input{width:16px;height:16px}
+.install-footer{text-align:center;color:#a9aeb8;font-size:12px;margin-top:20px}
 .result-list{list-style:none;padding:0;margin:0 0 16px;font-size:13px}
 .result-list li{padding:8px 0;border-bottom:1px dashed var(--color-border);display:flex;justify-content:space-between}
 code{background:#f2f3f5;padding:1px 6px;border-radius:4px;font-size:12px}
@@ -424,46 +409,22 @@ CSS;
 // ---------------- 各步骤 ----------------
 switch ($step) {
     case 1:
-        $body = '<div class="intro-section">
-          <h2>关于</h2>
-          <p>ChatBBS 是一款 PHP 语言+mysql数据库 编写的社区软件，前身是 <a href="https://github.com/likeweixue/shequ" target="_blank" rel="noopener">https://github.com/likeweixue/shequ</a> 社区软件。后参考修罗，Flarum，phpbb，openlsle，等社区软件进行开发。</p>
+        $body = '<div class="license">
+        <p><strong>ChatBBS 开源许可协议</strong></p>
+        <p>1. 本软件为社区论坛系统，允许个人与企业在遵守本协议的前提下免费使用、修改与分发。</p>
+        <p>2. 未经书面授权，不得删除或修改本软件中的版权声明与署名信息。</p>
+        <p>3. 本软件按"原样"提供，作者不对使用过程中产生的任何直接或间接损失承担责任。</p>
+        <p>4. 使用本软件搭建的站点，其内容与行为由站点运营者自行负责，请遵守所在地区的法律法规。</p>
+        <p>5. 禁止利用本软件从事任何违法违规活动。</p>
         </div>
-        <div class="intro-section">
-          <h2>许可证</h2>
-          <p>ChatBBS 项目代码托管于 <a href="https://github.com/likeweixue/chatbbs" target="_blank" rel="noopener">https://github.com/likeweixue/chatbbs</a> ，使用 MIT 许可证，任何使用 ChatBBS 人无需为此支付任何费用。</p>
-        </div>
-        <div class="intro-section">
-          <h2>价值观</h2>
-          <p class="intro-values">更免费地社区交流，更高效地发帖回复，更美好地生活体验。</p>
-        </div>
-        <div class="actions"><a class="btn" href="index.php?step=2">下一步</a></div>';
-        render_install_page('介绍', $body, 1, $errors);
+        <form method="post" action="index.php?step=2">
+          <div class="form-item-compact"><input type="checkbox" id="agree" name="agree" checked><label for="agree">我已阅读并同意上述协议</label></div>
+          <button type="submit">开始安装</button>
+        </form>';
+        render_install_page('欢迎使用 ChatBBS', $body, 1, $errors);
         break;
 
     case 2:
-        $mit = "MIT License\n\n"
-            . "Copyright (c) 2026 machnagsheng\n\n"
-            . "Permission is hereby granted, free of charge, to any person obtaining a copy\n"
-            . "of this software and associated documentation files (the \"Software\"), to deal\n"
-            . "in the Software without restriction, including without limitation the rights\n"
-            . "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n"
-            . "copies of the Software, and to permit persons to whom the Software is\n"
-            . "furnished to do so, subject to the following conditions:\n\n"
-            . "The above copyright notice and this permission notice shall be included in all\n"
-            . "copies or substantial portions of the Software.\n\n"
-            . "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n"
-            . "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n"
-            . "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n"
-            . "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n"
-            . "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n"
-            . "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n"
-            . "SOFTWARE.";
-        $body = '<div class="license">' . htmlspecialchars($mit, ENT_QUOTES, 'UTF-8') . '</div>
-        <div class="actions"><a class="btn plain" href="index.php?step=1">上一步</a><a class="btn" href="index.php?step=3">开始安装</a></div>';
-        render_install_page('欢迎使用 ChatBBS', $body, 2, $errors);
-        break;
-
-    case 3:
         $items = env_check();
         $rows = '';
         $allOk = true;
@@ -479,58 +440,57 @@ switch ($step) {
         if (!$allOk) {
             $body .= '<div class="notice notice-error">存在必须满足的条件未通过，请修复后重新检测。</div>';
         }
-        $body .= '<form method="post" action="index.php?step=3">
+        $body .= '<form method="post" action="index.php?step=2">
           <input type="hidden" name="act" value="env">
-          <div class="actions"><a class="btn plain" href="index.php?step=2">上一步</a><button type="submit"' . ($allOk ? '' : ' disabled') . '>下一步</button></div>
+          <div class="actions"><a class="btn plain" href="index.php?step=1">上一步</a><button type="submit"' . ($allOk ? '' : ' disabled') . '>下一步</button></div>
         </form>';
-        render_install_page('环境检测', $body, 3, $errors);
+        render_install_page('环境检测', $body, 2, $errors);
+        break;
+
+    case 3:
+        $db = $_SESSION['inst']['db'] ?? [];
+        $v = fn($k, $d = '') => htmlspecialchars((string)($db[$k] ?? $d));
+        $body = '<form method="post" action="index.php?step=3">
+        <input type="hidden" name="act" value="db">
+        <div class="form-item"><label for="db_host">数据库服务器</label><div class="form-input">
+          <input id="db_host" name="db_host" value="' . $v('host', '127.0.0.1') . '" required>
+        </div><div class="tip">一般为 localhost / 127.0.0.1</div></div>
+        <div class="form-item"><label for="db_port">数据库端口</label><div class="form-input">
+          <input id="db_port" name="db_port" value="' . $v('port', '3306') . '" required></div></div>
+        <div class="form-item"><label for="db_name">数据库名</label><div class="form-input">
+          <input id="db_name" name="db_name" value="' . $v('database', 'chatbbs') . '" required></div><div class="tip">不存在时会自动创建</div></div>
+        <div class="form-item"><label for="db_user">数据库用户名</label><div class="form-input">
+          <input id="db_user" name="db_user" value="' . $v('username', 'root') . '" required></div></div>
+        <div class="form-item"><label for="db_pass">数据库密码</label><div class="form-input">
+          <input id="db_pass" name="db_pass" type="password" value="' . $v('password') . '"></div></div>
+        <div class="form-item"><label for="db_prefix">数据表前缀</label><div class="form-input">
+          <input id="db_prefix" name="db_prefix" value="' . $v('prefix', 'cb_') . '"></div></div>
+        <div class="actions"><a class="btn plain" href="index.php?step=2">上一步</a><button type="submit">测试并继续</button></div>
+        </form>';
+        render_install_page('设置数据库', $body, 3, $errors);
         break;
 
     case 4:
-        $db = $_SESSION['inst']['db'] ?? [];
-        $v = fn($k, $d = '') => htmlspecialchars((string)($db[$k] ?? $d));
         $body = '<form method="post" action="index.php?step=4">
-        <input type="hidden" name="act" value="db">
-        <div class="form-item">
-          <input class="FormControl with-tip" id="db_host" name="db_host" type="text" placeholder="数据库服务器" aria-label="数据库服务器" autocomplete="off" required autofocus value="' . $v('host', '127.0.0.1') . '">
-          <div class="tip">一般为 localhost / 127.0.0.1</div></div>
-        <div class="form-item">
-          <input class="FormControl" id="db_port" name="db_port" type="text" placeholder="数据库端口" aria-label="数据库端口" autocomplete="off" required value="' . $v('port', '3306') . '"></div>
-        <div class="form-item">
-          <input class="FormControl with-tip" id="db_name" name="db_name" type="text" placeholder="数据库名" aria-label="数据库名" autocomplete="off" required value="' . $v('database', 'chatbbs') . '">
-          <div class="tip">不存在时会自动创建</div></div>
-        <div class="form-item">
-          <input class="FormControl" id="db_user" name="db_user" type="text" placeholder="数据库用户名" aria-label="数据库用户名" autocomplete="off" required value="' . $v('username', 'root') . '"></div>
-        <div class="form-item">
-          <input class="FormControl" id="db_pass" name="db_pass" type="password" placeholder="数据库密码" aria-label="数据库密码" autocomplete="off" value="' . $v('password') . '"></div>
-        <div class="form-item">
-          <input class="FormControl" id="db_prefix" name="db_prefix" type="text" placeholder="数据表前缀" aria-label="数据表前缀" autocomplete="off" value="' . $v('prefix', 'cb_') . '"></div>
-        <div class="actions"><a class="btn plain" href="index.php?step=3">上一步</a><button type="submit">测试并继续</button></div>
+        <input type="hidden" name="act" value="admin">
+        <div class="form-item"><label for="site_name">站点名称</label><div class="form-input">
+          <input id="site_name" name="site_name" value="ChatBBS" required></div></div>
+        <div class="form-item"><label for="site_url">外部访问地址</label><div class="form-input">
+          <input id="site_url" name="site_url" value="' . htmlspecialchars(guess_site_url()) . '" required></div></div>
+        <div class="form-item"><label for="username">管理员账号</label><div class="form-input">
+          <input id="username" name="username" required minlength="3" maxlength="20"></div></div>
+        <div class="form-item"><label for="email">管理员邮箱</label><div class="form-input">
+          <input id="email" name="email" type="email" required></div></div>
+        <div class="form-item"><label for="password">管理员密码</label><div class="form-input">
+          <input id="password" name="password" type="password" required minlength="6"></div></div>
+        <div class="form-item"><label for="confirm_password">确认密码</label><div class="form-input">
+          <input id="confirm_password" name="confirm_password" type="password" required minlength="6"></div></div>
+        <div class="actions"><a class="btn plain" href="index.php?step=3">上一步</a><button type="submit">开始安装</button></div>
         </form>';
-        render_install_page('设置数据库', $body, 4, $errors);
+        render_install_page('设置管理员账号', $body, 4, $errors);
         break;
 
     case 5:
-        $body = '<form method="post" action="index.php?step=5">
-        <input type="hidden" name="act" value="admin">
-        <div class="form-item">
-          <input class="FormControl" id="site_name" name="site_name" type="text" placeholder="站点名称" aria-label="站点名称" autocomplete="off" required autofocus value="ChatBBS"></div>
-        <div class="form-item">
-          <input class="FormControl" id="site_url" name="site_url" type="text" placeholder="外部访问地址" aria-label="外部访问地址" autocomplete="url" required value="' . htmlspecialchars(guess_site_url()) . '"></div>
-        <div class="form-item">
-          <input class="FormControl" id="username" name="username" type="text" placeholder="管理员账号" aria-label="管理员账号" autocomplete="username" required minlength="3" maxlength="20" value=""></div>
-        <div class="form-item">
-          <input class="FormControl" id="email" name="email" type="email" placeholder="管理员邮箱" aria-label="管理员邮箱" autocomplete="email" required value=""></div>
-        <div class="form-item">
-          <input class="FormControl" id="password" name="password" type="password" placeholder="管理员密码" aria-label="管理员密码" autocomplete="new-password" required minlength="6" value=""></div>
-        <div class="form-item">
-          <input class="FormControl" id="confirm_password" name="confirm_password" type="password" placeholder="确认密码" aria-label="确认密码" autocomplete="new-password" required minlength="6" value=""></div>
-        <div class="actions"><a class="btn plain" href="index.php?step=4">上一步</a><button type="submit">开始安装</button></div>
-        </form>';
-        render_install_page('设置管理员账号', $body, 5, $errors);
-        break;
-
-    case 6:
         $done = $_SESSION['inst']['done'] ?? null;
         if (!$done) {
             header('Location: index.php?step=1');
@@ -549,7 +509,7 @@ switch ($step) {
           <a class="btn plain" href="' . htmlspecialchars((string)$done['site_url']) . '">访问前台</a>
           <a class="btn" href="' . htmlspecialchars((string)$done['site_url']) . '/admin">进入后台</a>
         </div>';
-        render_install_page('安装完成', $body, 6, $errors);
+        render_install_page('安装完成', $body, 5, $errors);
         break;
 
     default:

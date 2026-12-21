@@ -57,3 +57,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Twemoji（表情图形）
+
+- 项目地址：https://github.com/twitter/twemoji
+- 使用版本：14.0.2
+- 许可证：CC-BY 4.0（https://creativecommons.org/licenses/by/4.0/）
+- 使用内容：`static/emoji/*.svg` 表情图形资源；中文名称清单 `static/emoji/emoji.json` 由本项目整理编写
+- 说明：图形文件未经修改（仅按原文件名存放），版权归 Twitter, Inc. 及其他贡献者所有

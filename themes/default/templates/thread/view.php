@@ -13,7 +13,7 @@ $replyPreview = max(1, (int)($reply_preview ?? 5));
 // 帖子详情页在侧边栏展示「发布主题 + 目录」两个面板
 $show_toc = true;
 ?>
-<div class="cb-thread-detail">
+<div class="cb-thread-detail" data-live-thread data-thread-id="<?= (int)$thread['id'] ?>">
   <div class="cb-thread-detail__head">
     <h1 class="cb-thread-detail__title">
       <?php if ((int)$thread['is_top']): ?><span class="cb-badge-pill top"><?= L('置顶') ?></span><?php endif; ?>
@@ -46,9 +46,9 @@ $show_toc = true;
         <span class="cb-post__author"><img class="cb-avatar cb-avatar-sm" src="<?= h($anonAvatar) ?>" alt=""> <?= L('匿名用户') ?></span>
       <?php endif; ?>
       <span>发布于 <?= h(format_date($thread['created_at'])) ?></span>
-      <span><?= (int)$thread['views'] ?> 浏览</span>
-      <span><?= (int)$thread['replies'] ?> 回复</span>
-      <span><?= (int)$thread['likes'] ?> 赞</span>
+      <span><span data-live-stat="views"><?= (int)$thread['views'] ?></span> 浏览</span>
+      <span><span data-live-stat="replies"><?= (int)$thread['replies'] ?></span> 回复</span>
+      <span><span data-live-stat="likes"><?= (int)$thread['likes'] ?></span> 赞</span>
       <a href="<?= h(url('forum/' . $thread['forum_id'])) ?>"><?= h($thread['forum']['name'] ?? '') ?></a>
     </div>
 
@@ -74,103 +74,20 @@ $show_toc = true;
   <?php endif; ?>
 
   <?php foreach ($posts as $i => $p): ?>
-    <?php
-    $pu = [
-      'avatar' => $p['avatar'] ?? '',
-      'nickname' => $p['nickname'] ?? $p['username'],
-    ];
-    $postAnon = $forumAnon || !empty($p['anonymous']);
-    $postShowIdentity = !$postAnon || $showIdentity;
-    ?>
-    <div class="cb-post" id="post-<?= (int)$p['id'] ?>">
-      <div class="cb-post__main">
-        <?php if (!(int)($p['is_first'] ?? 0)): ?>
-          <div class="cb-post__head">
-            <img class="cb-avatar cb-avatar-sm cb-post__avatar" src="<?= h($postShowIdentity ? avatar_url($pu) : $anonAvatar) ?>" alt="">
-            <?php if ($postShowIdentity): ?>
-              <a class="cb-post__author" href="<?= h(url('user/' . $p['user_id'])) ?>"><?= h($pu['nickname']) ?></a>
-              <?php if ($postAnon && $showIdentity): ?><span class="cb-badge-pill"><?= L('匿名') ?></span><?php endif; ?>
-            <?php else: ?>
-              <span class="cb-post__author"><?= L('匿名用户') ?></span>
-            <?php endif; ?>
-            <span class="cb-post__floor"><?= (int)$p['floor'] ?> 楼</span>
-            <button type="button" class="cb-btn sm" data-quote="<?= h(str_cut($p['content_text'], 60)) ?>"
-                    data-quote-url="<?= h(url('thread/' . (int)$thread['id'] . '#post-' . (int)$p['id'])) ?>"><?= L('引用') ?></button>
-            <button type="button" class="cb-btn sm" data-reply-to="<?= (int)$p['id'] ?>"><?= L('回复') ?></button>
-            <?php if ($canManage || ($current_user['id'] ?? 0) === (int)$p['user_id']): ?>
-              <form method="post" action="<?= h(url('post/' . $p['id'] . '/delete')) ?>" style="display:inline"
-                    data-confirm="确定删除这条回复？">
-                <?= csrf_field() ?>
-                <button type="submit" class="cb-btn sm"><?= L('删除') ?></button>
-              </form>
-            <?php endif; ?>
-          </div>
-        <?php endif; ?>
-
-        <?php if ((int)($p['is_first'] ?? 0) && !empty($thread['edited_at'])): ?>
-          <div class="cb-post__edited">
-            <?= $threadAnon && !$showIdentity ? L('匿名用户') : h((string)($thread['edited_username'] ?? L('用户'))) ?> 编辑于 <?= h(format_date($thread['edited_at'])) ?>
-          </div>
-        <?php endif; ?>
-
-        <div class="cb-content-html"><?= $p['content'] ?></div>
-
-        <?php if (!(int)($p['is_first'] ?? 0)): ?>
-          <div class="cb-post__actions">
-            <button type="button" data-like data-type="post" data-id="<?= (int)$p['id'] ?>"
-                    data-guest="<?= $current_user ? 0 : 1 ?>"
-                    class="<?= in_array((int)$p['id'], $liked_posts ?? [], true) ? 'on' : '' ?>">
-              <?= cb_icon('thumbs-up') ?> <?= L('赞') ?> <span class="count"><?= (int)$p['likes'] ?></span>
-            </button>
-          </div>
-        <?php endif; ?>
-
-        <?php if (!empty($subpostsAll[$p['id']])): ?>
-          <?php $subs = $subpostsAll[$p['id']]; $hidden = count($subs) - $replyPreview; ?>
-          <div class="cb-subposts" data-count="<?= count($subs) ?>">
-            <?php foreach ($subs as $k => $sp): ?>
-              <?php
-              $su = ['avatar' => $sp['avatar'] ?? '', 'nickname' => $sp['nickname'] ?? $sp['username']];
-              $subAnon = $forumAnon || !empty($sp['anonymous']);
-              $subShowIdentity = !$subAnon || $showIdentity;
-              ?>
-              <div class="cb-subpost <?= $k >= $replyPreview ? 'is-extra hide' : '' ?>">
-                <?php if ($subShowIdentity): ?>
-                  <a class="cb-subpost__user" href="<?= h(url('user/' . (int)$sp['user_id'])) ?>">
-                    <img class="cb-avatar cb-avatar-sm" src="<?= h(avatar_url($su)) ?>" alt="">
-                    <?= h($su['nickname']) ?>
-                  </a>
-                  <?php if ($subAnon && $showIdentity): ?><span class="cb-badge-pill"><?= L('匿名') ?></span><?php endif; ?>
-                <?php else: ?>
-                  <span class="cb-subpost__user"><img class="cb-avatar cb-avatar-sm" src="<?= h($anonAvatar) ?>" alt=""><?= L('匿名用户') ?></span>
-                <?php endif; ?>
-                <span class="cb-subpost__meta"><?= h(time_ago($sp['created_at'])) ?></span>
-                <div class="cb-content-html cb-subpost__body"><?= $sp['content'] ?></div>
-              </div>
-            <?php endforeach; ?>
-            <?php if ($hidden > 0): ?>
-              <button type="button" class="cb-subposts__more" data-more>
-                展开其余 <?= (int)$hidden ?> 条回复
-              </button>
-            <?php endif; ?>
-          </div>
-        <?php endif; ?>
-      </div>
-    </div>
+    <?= \App\Core\View::partial('partials/post_item', [
+      'p' => $p,
+      'thread' => $thread,
+      'forumAnon' => $forumAnon,
+      'threadAnon' => $threadAnon,
+      'showIdentity' => $showIdentity,
+      'anonAvatar' => $anonAvatar,
+      'subpostsForItem' => $subpostsAll[$p['id']] ?? [],
+      'replyPreview' => $replyPreview,
+      'likedPosts' => $liked_posts ?? [],
+      'current_user' => $current_user,
+      'canManage' => $canManage,
+    ]) ?>
   <?php endforeach; ?>
-
-  <?php if (!(int)($posts[0]['is_first'] ?? 1)): ?>
-    <div class="cb-post">
-      <div class="cb-post__main">
-        <?php if (!empty($thread['edited_at'])): ?>
-          <div class="cb-post__edited">
-            <?= $threadAnon && !$showIdentity ? L('匿名用户') : h((string)($thread['edited_username'] ?? L('用户'))) ?> 编辑于 <?= h(format_date($thread['edited_at'])) ?>
-          </div>
-        <?php endif; ?>
-        <div class="cb-content-html"><?= $thread['content'] ?></div>
-      </div>
-    </div>
-  <?php endif; ?>
 </div>
 
 <?php if (!empty($paid_show)): ?>
@@ -217,7 +134,9 @@ $show_toc = true;
       <?php endif; ?>
 
       <?php if ($current_user): ?>
-        <button type="button" class="cb-btn" onclick="document.getElementById('report-box').classList.toggle('hide')"><?= cb_icon('flag') ?> <?= L('举报') ?></button>
+        <button type="button" class="cb-btn" data-report data-report-type="thread"
+                data-report-id="<?= (int)$thread['id'] ?>"
+                data-report-title="<?= h(str_cut((string)$thread['title'], 40)) ?>"><?= cb_icon('flag') ?> <?= L('举报') ?></button>
       <?php endif; ?>
 
       <button type="button" class="cb-btn" id="cb-share-btn"
@@ -228,14 +147,14 @@ $show_toc = true;
       <?php if ($isOwner || $canManage): ?>
         <a class="cb-btn" href="<?= h(url('thread/' . $thread['id'] . '/edit')) ?>"><?= cb_icon('edit') ?> <?= L('编辑') ?></a>
         <form method="post" action="<?= h(url('thread/' . (int)$thread['id'] . '/delete')) ?>" style="display:inline"
-              data-confirm="确定删除该主题？删除后不可恢复。">
+              data-confirm="<?= L('确定删除该主题？将移入回收站，可在「回收站」恢复。') ?>">
           <?= csrf_field() ?>
           <button type="submit" class="cb-btn" title="<?= L('删除主题') ?>"><?= cb_icon('trash') ?> <?= L('删除') ?></button>
         </form>
       <?php endif; ?>
 
       <?php if ($canManage): ?>
-        <a class="cb-btn" href="<?= h(url('admin/threads?keyword=' . urlencode((string)$thread['title']))) ?>"><?= cb_icon('tools') ?> <?= L('后台管理') ?></a>
+        <a class="cb-btn" href="<?= h(url('admin/threads?keyword=' . urlencode((string)$thread['title']))) ?>" target="_blank" rel="noopener noreferrer"><?= cb_icon('tools') ?> <?= L('后台管理') ?> ↗</a>
       <?php endif; ?>
 
       <button type="button" class="cb-btn cb-thread-actions__more" aria-expanded="false" aria-controls="cb-actions-mask"><?= L('更多') ?></button>
@@ -243,23 +162,29 @@ $show_toc = true;
     <div class="cb-sheet-mask" id="cb-actions-mask"></div>
 
     <?php if ($current_user): ?>
+      <!-- 举报弹窗：主题与楼层共用，按 data-report-* 动态填充（楼层按钮见 partials/post_item） -->
       <div id="report-box" class="hide mt-16">
-        <form method="post" action="<?= h(url('thread/' . $thread['id'] . '/report')) ?>">
+        <form method="post" action="<?= h(url('thread/' . $thread['id'] . '/report')) ?>" id="report-form">
           <?= csrf_field() ?>
           <div class="cb-form-item">
+            <label><?= L('举报对象') ?></label>
+            <div class="text-sm" id="report-target" style="padding:6px 0"><?= h(str_cut((string)$thread['title'], 60)) ?></div>
+          </div>
+          <div class="cb-form-item">
             <label><?= L('举报原因') ?></label>
-            <select class="cb-select" name="reason" required>
-              <option value="垃圾广告"><?= L('垃圾广告') ?></option>
-              <option value="色情低俗"><?= L('色情低俗') ?></option>
-              <option value="人身攻击"><?= L('人身攻击') ?></option>
-              <option value="违法违规"><?= L('违法违规') ?></option>
-              <option value="其他"><?= L('其他') ?></option>
+            <select class="cb-select" name="reason" id="report-reason" required>
+              <?php foreach (\App\Models\Report::reasonsFor('thread') as $rs): ?>
+                <option value="<?= h($rs) ?>"><?= h($rs) ?></option>
+              <?php endforeach; ?>
             </select>
           </div>
           <div class="cb-form-item">
             <textarea class="cb-textarea" name="detail" placeholder="<?= L('补充说明（可选）') ?>"></textarea>
           </div>
-          <button class="cb-btn danger" type="submit"><?= L('提交举报') ?></button>
+          <div class="flex gap-8 items-center">
+            <button class="cb-btn danger" type="submit"><?= L('提交举报') ?></button>
+            <button class="cb-btn" type="button" id="report-cancel"><?= L('取消') ?></button>
+          </div>
         </form>
       </div>
     <?php endif; ?>
@@ -292,7 +217,7 @@ $show_toc = true;
 
         <div class="mt-8 flex justify-between items-center">
           <span class="text-xs text-muted">
-            <span id="reply-to-tip" class="hide">正在回复指定楼层 · <a href="javascript:void(0)" id="reply-to-cancel"><?= L('取消') ?></a></span>
+            <span id="reply-to-tip" class="hide"><?= L('正在回复') ?> <b data-reply-who></b> · <a href="javascript:void(0)" id="reply-to-cancel"><?= L('取消') ?></a></span>
           </span>
           <button class="cb-btn primary" type="submit"><?= L('发表回复') ?></button>
         </div>

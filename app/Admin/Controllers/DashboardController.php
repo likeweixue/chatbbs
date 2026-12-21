@@ -30,7 +30,10 @@ class DashboardController extends BaseAdmin
         );
         $hotForums = Database::fetchAll(
             'SELECT id, name, threads, posts FROM ' . Database::table('forums') . '
-             WHERE type = 2 ORDER BY threads DESC LIMIT 8'
+             WHERE type = 2 AND slug NOT LIKE ?
+               AND id NOT IN (SELECT forum_id FROM ' . Database::table('circles') . ' WHERE forum_id > 0)
+             ORDER BY threads DESC LIMIT 8',
+            ['circle-%']
         );
 
         return $this->render('dashboard', [

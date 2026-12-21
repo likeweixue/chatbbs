@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Core\Auth;
 use App\Core\Request;
+use App\Core\Response;
 use App\Core\Settings;
 use App\Models\Like;
 use App\Models\Notification;
@@ -15,6 +16,25 @@ use App\Models\Notification;
  */
 class ApiController extends BaseController
 {
+    /**
+     * 接口一律返回 JSON，不沿用父类的「非 Ajax 就 flash + 302」降级。
+     *
+     * 父类 success() 会先判断 Request::isAjax()（看 X-Requested-With / Accept），
+     * 不满足就当成普通表单提交：写一条 flash 再 302 回原页面。
+     * 一旦某个前端请求漏带了 X-Requested-With，就会变成「静默重定向 + 留下一句提示」，
+     * 用户下一次刷新页面时凭空弹出「操作成功」横幅 —— 而他从没点过任何东西。
+     * 接口语义上就应该是 JSON，这里直接短路掉那段降级逻辑。
+     */
+    protected function success($data = null, string $msg = '操作成功'): void
+    {
+        Response::success($data, $msg);
+    }
+
+    protected function fail(string $msg = '操作失败', $data = null, int $code = 200): void
+    {
+        Response::fail($msg, $data, $code);
+    }
+
     public function like(): void
     {
         $this->requireLoginAjax();
@@ -27,12 +47,9 @@ class ApiController extends BaseController
             $this->fail('参数错误');
         }
         $res = Like::toggle($this->userId(), $type, $id);
-        if ($res['liked'] && $type === 'thread') {
-            $t = \App\Models\Thread::find($id);
-            if ($t && (int)$t['user_id'] !== $this->userId()) {
-                Notification::send((int)$t['user_id'], 'like', '你的帖子收到一个赞',
-                    mb_substr((string)$t['title'], 0, 50), url('thread/' . $id), $this->userId());
-            }
+        // 点赞通知：帖子 / 楼层 / 说说，均只通知作者本人（取消点赞不发）
+        if ($res['liked']) {
+            $this->notifyLiked($type, $id);
         }
         if ($res['liked']) {
             \App\Services\Level::addExp($this->userId(), 1);
@@ -45,8 +62,87 @@ class ApiController extends BaseController
     }
 
     /**
-     * 我的图片附件列表（编辑器"从附件库选择"使用）
+     * 点赞后通知内容作者
      */
+    private function notifyLiked(string $type, int $id): void
+    {
+        $uid = $this->userId();
+        if ($type === 'thread') {
+            $t = \App\Models\Thread::find($id);
+            if ($t && (int)$t['user_id'] !== $uid) {
+                Notification::safe(
+                    (int)$t['user_id'],
+                    'like',
+                    '你的帖子收到一个赞',
+                    mb_substr((string)$t['title'], 0, 50),
+                    url('thread/' . $id),
+                    $uid
+                );
+            }
+            return;
+        }
+        if ($type === 'post') {
+            $p = \App\Models\Post::find($id);
+            if ($p && (int)$p['user_id'] !== $uid) {
+                Notification::safe(
+                    (int)$p['user_id'],
+                    'like',
+                    '你的回复收到一个赞',
+                    mb_substr((string)($p['content_text'] ?? ''), 0, 60),
+                    url('thread/' . (int)$p['thread_id'] . '#post-' . $id),
+                    $uid
+                );
+            }
+            return;
+        }
+        if ($type === 'say') {
+            $s = \App\Models\Say::find($id);
+            if ($s && (int)$s['user_id'] !== $uid) {
+                Notification::safe(
+                    (int)$s['user_id'],
+                    'like',
+                    '你的说说收到一个赞',
+                    mb_substr(strip_tags((string)$s['content']), 0, 60),
+                    url('say') . '#say-' . $id,
+                    $uid
+                );
+            }
+        }
+    }
+
+    /**
+     * 举报原因（按举报类型）：每次实时读库返回最新配置
+     *
+     * 后台修改举报原因后，前台已打开的页面在下次点开举报框时会重新拉取，
+     * 无需刷新整页也能看到最新选项与顺序。
+     */
+    public function reportReasons(): void
+    {
+        Response::noCache();
+        // 绕过 settings 文件缓存强制读库，确保后台刚保存的配置立刻生效
+        Settings::load(true);
+        Response::success(['reasons' => \App\Models\Report::reasonsMap()]);
+    }
+
+    /**
+     * 版块可用的帖子标记（发帖表单随版块切换动态加载）
+     */
+    public function forumMarks(): void
+    {
+        if (!Auth::check()) {
+            $this->fail('请先登录', null, 401);
+        }
+        $forumId = Request::int('forum_id');
+        $res = \App\Models\Thread::forumMarks($forumId, $this->user());
+        // 只输出必要字段，避免把整行（含内部字段）暴露出去
+        $marks = array_map(static fn($m): array => [
+            'id' => (int)$m['id'],
+            'name' => (string)$m['name'],
+            'icon' => (string)($m['icon'] ?? ''),
+        ], $res['marks']);
+        $this->success(['enabled' => $res['enabled'], 'marks' => $marks]);
+    }
+
     /**
      * 我的附件列表（编辑器附件库）
      * space: shared / private / all（默认 all）
@@ -83,7 +179,7 @@ class ApiController extends BaseController
             $where .= ' AND is_image = 1';
         }
         $rows = \App\Core\Database::fetchAll(
-            'SELECT id, name, path, space, ext, size, is_image FROM ' . \App\Core\Database::table('attachments')
+            'SELECT id, name, path, space, ext, size, is_image, created_at FROM ' . \App\Core\Database::table('attachments')
             . ' WHERE ' . $where . ' ORDER BY id DESC LIMIT 120',
             $params
         );
@@ -96,7 +192,10 @@ class ApiController extends BaseController
                 'size' => (int)$r['size'],
                 'space' => (string)$r['space'],
                 'is_image' => (int)$r['is_image'],
+                'created_at' => (string)($r['created_at'] ?? ''),
                 'url' => site_base() . '/data/uploads/' . $r['space'] . '/' . $r['path'],
+                // 预览走权限校验地址：私人空间不暴露静态直链
+                'preview' => url('attachment/' . (int)$r['id'] . '/preview'),
                 'download' => url('attachment/' . (int)$r['id'] . '/download'),
             ];
         }
@@ -115,9 +214,17 @@ class ApiController extends BaseController
     public function counters(): void
     {
         $uid = $this->userId();
+        $pm = $uid ? \App\Models\Message::unreadTotal($uid) : 0;
+        $grp = 0;
+        if ($uid && \App\Models\ChatGroup::installed()) {
+            try { $grp = \App\Models\ChatGroup::unreadTotal($uid); } catch (\Throwable $e) { $grp = 0; }
+        }
         $this->success([
             'notifications' => $uid ? Notification::unreadCount($uid) : 0,
-            'messages' => $uid ? \App\Models\Message::unreadTotal($uid) : 0,
+            'messages' => $pm + $grp,
+            'messages_pm' => $pm,
+            'messages_group' => $grp,
+            'shop_im' => $uid ? \App\Models\ShopIm::unreadTotal($uid) : 0,
         ]);
     }
 

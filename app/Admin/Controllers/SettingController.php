@@ -73,6 +73,10 @@ class SettingController extends BaseAdmin
                     'tip' => '开启后前台顶栏显示 🌐 语言切换下拉；关闭则全站固定使用设定的「语言」'],
                 ['name' => 'list_compact', 'label' => '帖子列表简洁模式', 'type' => 'switch',
                     'tip' => '开启后首页/板块页的帖子列表不再显示正文摘要，改为紧凑单行显示，列表更清爽'],
+                ['name' => 'thread_actions_display', 'label' => '帖子操作按钮显示方式', 'type' => 'select', 'options' => [
+                    'hover' => '鼠标悬停时显示（默认）',
+                    'always' => '始终显示',
+                ], 'tip' => '控制帖子底部操作栏、快速回复框、楼层引用/回复按钮的显示时机：悬停才显示，或一直显示'],
                 ['name' => 'forum_layout', 'label' => '板块页布局', 'type' => 'select', 'options' => [
                     'list' => '列表（Discuz 风格，简介 + 最后发表）',
                     'grid' => '网格（一行多个，紧凑）',
@@ -166,13 +170,18 @@ class SettingController extends BaseAdmin
     /* ================== 安全设置（独立菜单） ================== */
     public function security(): string
     {
+        $gdOk = Security::captchaSupported();
         $html = '<div class="adm-alert info">这里集中管理后台登录安全：超级密码（后台独立密码）、无操作自动退出、注册与上传限制等。</div>';
+        $html .= $gdOk
+            ? '<div class="adm-alert success">图形验证码：已检测到 PHP GD 扩展，可按需开启下方「验证码」选项（默认关闭）。</div>'
+            : '<div class="adm-alert error">图形验证码：未检测到 PHP GD 扩展，验证码无法生成与显示。下方验证码选项即使开启也会自动跳过校验，建议保持关闭。</div>';
         $html .= AdminUI::form([
             'action' => admin_url('settings/security/save'),
             'data' => Settings::all(),
             'submit' => '保存安全设置',
             'fields' => [
-                ['name' => 'admin_captcha', 'label' => '后台登录验证码', 'type' => 'switch'],
+                ['name' => 'admin_captcha', 'label' => '后台登录验证码', 'type' => 'switch',
+                    'tip' => '默认关闭；开启后后台登录需输入图形验证码（需要 PHP GD 扩展，未安装时自动跳过）'],
                 ['name' => 'admin_pass_enable', 'label' => '超级密码（进后台二次验证）', 'type' => 'switch',
                     'tip' => '开启后，管理员账号登录成功还需输入一次下方设置的超级密码才能进入后台；即使账号密码泄露也进不了后台'],
                 ['name' => 'admin_pass_new', 'label' => '设置超级密码', 'type' => 'password',
@@ -181,7 +190,8 @@ class SettingController extends BaseAdmin
                 ['name' => 'admin_timeout', 'label' => '后台无操作退出(分钟)', 'type' => 'number',
                     'tip' => '后台超过该分钟数没有任何操作，就要求重新输入超级密码才能继续（不影响前台登录状态）；填 0 关闭。需先开启超级密码才生效'],
                 ['name' => 'login_fail_limit', 'label' => '登录失败上限', 'type' => 'number', 'tip' => '超过后锁定 15 分钟，0 不限制'],
-                ['name' => 'register_captcha', 'label' => '前台注册验证码', 'type' => 'switch'],
+                ['name' => 'register_captcha', 'label' => '前台注册验证码', 'type' => 'switch',
+                    'tip' => '默认关闭；开启后注册页需输入图形验证码（需要 PHP GD 扩展，未安装时自动跳过，普通用户仍可正常注册）'],
                 ['name' => 'open_register', 'label' => '开放注册', 'type' => 'switch'],
                 ['name' => 'email_verify', 'label' => '邮箱验证', 'type' => 'switch'],
                 ['name' => 'open_forgot', 'label' => '开放找回密码', 'type' => 'switch'],
@@ -202,6 +212,12 @@ class SettingController extends BaseAdmin
         $data['upload_allow_ext'] = $this->pure('upload_allow_ext', 500);
         foreach (['admin_captcha', 'register_captcha', 'open_register', 'email_verify', 'open_forgot'] as $k) {
             $data[$k] = Request::bool($k) ? 1 : 0;
+        }
+        // 未安装 GD 扩展时验证码无法生成：即使勾选也强制关闭，避免前台用户被卡住
+        if (!Security::captchaSupported() && ($data['admin_captcha'] === 1 || $data['register_captcha'] === 1)) {
+            $data['admin_captcha'] = 0;
+            $data['register_captcha'] = 0;
+            Session::flash('error', '未检测到 PHP GD 扩展，验证码无法使用，已自动关闭验证码选项');
         }
         // 超级密码（后台独立密码）
         $data['admin_pass_enable'] = Request::bool('admin_pass_enable') ? 1 : 0;
@@ -254,9 +270,13 @@ class SettingController extends BaseAdmin
             foreach (['site_name', 'site_url', 'site_description', 'site_keywords', 'home_seo_title',
                 'logo_type', 'logo_text', 'site_icp', 'theme', 'language', 'site_access',
                 'closed_reason', 'url_mode',
-                'forum_layout', 'forum_grid_cols',
+                'forum_layout', 'forum_grid_cols', 'thread_actions_display',
             ] as $k) {
                 $data[$k] = $this->pure($k, 0);
+            }
+            // 显示方式只允许 hover / always，非法值回退默认
+            if (!in_array($data['thread_actions_display'], ['hover', 'always'], true)) {
+                $data['thread_actions_display'] = 'hover';
             }
             $data['site_footer'] = Security::cleanHtml(Request::raw('site_footer'));
             foreach (['allow_guest_view', 'site_closed', 'sidebar_default_hidden', 'list_compact', 'lang_switch'] as $k) {
@@ -322,6 +342,10 @@ class SettingController extends BaseAdmin
                 ['name' => 'chat_poll_interval', 'label' => '聊天轮询间隔(ms)', 'type' => 'number',
                     'tip' => '客户端拉取新消息的间隔，默认 5000 毫秒；越小越实时、请求越多（下限 2000）'],
                 ['name' => 'chat_group_max', 'label' => '每人最多加入群数', 'type' => 'number'],
+                ['name' => 'live_enable', 'label' => '准实时刷新', 'type' => 'switch',
+                    'tip' => '开启后，首页/板块页的新帖、帖子页的新回复与点赞数、未读角标会自动刷新，无需手动按 F5；关闭则恢复为需刷新页面才能看到更新'],
+                ['name' => 'live_poll_interval', 'label' => '准实时刷新间隔(ms)', 'type' => 'number',
+                    'tip' => '客户端检查新内容的间隔，默认 3000 毫秒（约 3 秒）；越小越接近实时、服务器请求越多，建议 2000 - 10000（下限 1500）'],
             ],
         ]);
         return $this->pageView('功能开关', 'settings.features', $html);
@@ -332,7 +356,7 @@ class SettingController extends BaseAdmin
         $switches = [
             'thread_audit', 'allow_user_tag', 'say_enable', 'say_audit', 'say_allow_image',
             'say_allow_comment', 'say_allow_like', 'say_on_home', 'recommend_enable', 'checkin_enable',
-            'chat_enable', 'lan_enable', 'lan_discover_default',
+            'chat_enable', 'lan_enable', 'lan_discover_default', 'live_enable',
         ];
         $data = [];
         foreach ($switches as $k) {
@@ -342,6 +366,7 @@ class SettingController extends BaseAdmin
         $data['editor_default_mode'] = Request::post('editor_default_mode', 'rich') === 'markdown' ? 'markdown' : 'rich';
         $data['chat_poll_interval'] = max(2000, min(30000, Request::int('chat_poll_interval', 5000) ?: 5000));
         $data['chat_group_max'] = max(1, min(500, Request::int('chat_group_max', 30) ?: 30));
+        $data['live_poll_interval'] = max(1500, min(60000, Request::int('live_poll_interval', 3000) ?: 3000));
         Settings::setMany($data);
         \App\Core\Cache::forget('settings');
         $this->log('修改功能开关');
@@ -413,6 +438,8 @@ class SettingController extends BaseAdmin
 
         $html = '<form method="post" action="' . h(admin_url('settings/permissions/save')) . '">';
         $html .= csrf_field();
+        // 锚点字段：即使所有权限都被取消（POST 中没有 perm 键）也能识别为一次合法提交
+        $html .= '<input type="hidden" name="perm_submitted" value="1">';
         $html .= '<div class="adm-table-wrap"><table class="adm-table"><thead><tr><th style="width:200px">权限</th>';
         foreach ($groups as $g) {
             $html .= '<th style="text-align:center">' . h((string)$g['name']) . '</th>';
@@ -438,15 +465,31 @@ class SettingController extends BaseAdmin
     {
         $perm = Request::post('perm');
         if (!is_array($perm)) {
-            $this->back('没有可保存的权限', 'error');
+            if (Request::post('perm_submitted') !== '1') {
+                $this->back('没有可保存的权限', 'error');
+            }
+            $perm = [];
         }
+        $posted = [];
         foreach ($perm as $gid => $list) {
-            $list = is_array($list) ? array_values(array_map('strval', $list)) : [];
+            $posted[(int)$gid] = is_array($list)
+                ? array_values(array_unique(array_map('strval', $list)))
+                : [];
+        }
+        // 必须遍历全部用户组：某组的权限被全部取消时，POST 里不会出现该组的 perm[gid]，
+        // 只遍历提交数据会导致该组原权限无法清空（保存后刷新又恢复原状）。
+        // 管理员 / 超级版主默认拥有全部权限（Auth::isAdmin 直接放行），跳过不改。
+        foreach (User::groups() as $g) {
+            $gid = (int)$g['id'];
+            if ($gid <= 2) {
+                continue;
+            }
+            $list = $posted[$gid] ?? [];
             Database::update(
                 'user_groups',
                 ['permissions' => json_encode($list, JSON_UNESCAPED_UNICODE)],
                 'id = ?',
-                ['i' => (int)$gid]
+                ['i' => $gid]
             );
         }
         \App\Core\Cache::flush();
@@ -458,6 +501,8 @@ class SettingController extends BaseAdmin
     public function menus(): string
     {
         $all = Database::fetchAll('SELECT * FROM ' . Database::table('menus') . ' ORDER BY sort_order ASC, id ASC');
+        // 管理后台入口固定在头像下拉菜单，不参与「菜单管理」，历史遗留的 /admin 行直接不展示
+        $all = array_values(array_filter($all, static fn($r) => !is_admin_menu_url((string)($r['url'] ?? ''))));
         $homeMenuId = (int)Settings::get('home_menu_id', 0);
 
         // 按父子关系展开成带层级的列表（仅两级）
@@ -479,7 +524,8 @@ class SettingController extends BaseAdmin
 
         $html = '<form id="menu-home-form" method="post" action="' . h(admin_url('menus/home')) . '" style="margin:0">' . csrf_field() . '</form>'
             . '<div class="adm-toolbar"><span class="adm-form-tip" style="margin:0">点「＋」可给该菜单添加子菜单；也可以直接拖动菜单到另一个菜单上，把它变成子菜单。</span><div class="spacer"></div>'
-            . '<button class="adm-btn primary" type="submit" form="menu-home-form">保存首页</button></div>';
+            . '<button class="adm-btn primary" type="button" data-menu-add>新增菜单</button>'
+            . '<button class="adm-btn" type="submit" form="menu-home-form">保存首页</button></div>';
         $html .= '<div id="menu-root-drop" class="adm-menu-root-drop">拖到这里 → 设为顶级菜单</div>';
         $html .= AdminUI::table([
             'primary' => 'id',
@@ -497,7 +543,7 @@ class SettingController extends BaseAdmin
                     ? '<span class="adm-tag green">是</span>' : '<span class="adm-tag gray">否</span>'],
                 ['key' => 'home', 'label' => '首页', 'width' => '60px', 'render' => fn($r) => '<input type="radio" name="home_menu_id" value="' . (int)$r['id'] . '" form="menu-home-form"' . ($homeMenuId === (int)$r['id'] ? ' checked' : '') . '>'],
                 ['key' => 'add', 'label' => '子菜单', 'width' => '56px', 'render' => fn($r) => (int)($r['_depth'] ?? 0) === 0
-                    ? '<a class="adm-link" href="' . h(admin_url('menus?parent=' . (int)$r['id'])) . '" title="添加子菜单">＋</a>' : ''],
+                    ? '<button type="button" class="adm-link" data-menu-add-parent="' . (int)$r['id'] . '" title="添加子菜单">＋</button>' : ''],
                 ['key' => 'sort_order', 'label' => '排序', 'width' => '60px'],
             ],
             'actions' => [
@@ -522,7 +568,24 @@ class SettingController extends BaseAdmin
             $parentOpts[(int)$r['id']] = (string)$r['title'];
         }
 
-        $html .= '<div class="adm-panel"><div class="adm-panel-head">' . ($edit ? '编辑菜单' : '新增菜单') . '</div><div class="adm-panel-body">'
+        // 菜单编辑弹窗：把每行数据以 JSON 交给前端，点击「编辑 / 新增」直接弹窗填写，无需滚动到底部
+        $menuMap = [];
+        foreach ($all as $r) {
+            $menuMap[(int)$r['id']] = [
+                'id' => (int)$r['id'],
+                'title' => (string)$r['title'],
+                'url' => (string)$r['url'],
+                'icon' => (string)($r['icon'] ?? ''),
+                'target' => (string)($r['target'] ?? '_self'),
+                'visible' => (int)$r['visible'],
+                'sort_order' => (int)$r['sort_order'],
+                'parent_id' => (int)$r['parent_id'],
+            ];
+        }
+        $html .= '<div class="adm-modal-mask hide" id="menu-form-modal" role="dialog" aria-modal="true">'
+            . '<div class="adm-modal" style="width:min(560px,calc(100vw - 32px));max-height:90vh;overflow:auto">'
+            . '<h3 id="menu-modal-title">' . ($edit ? '编辑菜单' : '新增菜单') . '</h3>'
+            . '<div id="menu-modal-body">'
             . AdminUI::form([
                 'action' => admin_url('menus/save'),
                 'data' => array_merge($edit ?? [], ['parent_id' => $presetParent]),
@@ -538,8 +601,84 @@ class SettingController extends BaseAdmin
                     ['name' => 'visible', 'label' => '显示', 'type' => 'switch'],
                     ['name' => 'sort_order', 'label' => '排序', 'type' => 'number'],
                 ],
-            ]) . '</div></div>';
+            ])
+            . '</div><div class="adm-modal-actions"><button type="button" class="adm-btn" data-menu-modal-close>取消</button></div>'
+            . '</div></div>'
+            . '<script>window.CB_MENU_MAP=' . json_encode($menuMap, JSON_UNESCAPED_UNICODE) . ';window.CB_MENU_PARENT_OPTS=' . json_encode($parentOpts, JSON_UNESCAPED_UNICODE) . ';</script>';
 
+        $initialEditId = (int)($edit['id'] ?? 0);
+        $menuModalJs = <<<'JS'
+<script>
+(function () {
+  // 菜单编辑 / 新增弹窗
+  var modal = document.getElementById("menu-form-modal");
+  var titleEl = document.getElementById("menu-modal-title");
+  var form = modal ? modal.querySelector("form.adm-form") : null;
+  function setVal(name, value) {
+    if (!form) return;
+    var el = form.querySelector('[name="' + name + '"]');
+    if (!el) return;
+    if (el.type === "checkbox") { el.checked = !!value; }
+    else { el.value = (value == null ? "" : value); }
+  }
+  function fill(parentId, data) {
+    if (!form) return;
+    form.reset();
+    var d = data || {};
+    setVal("id", d.id || 0);
+    setVal("title", d.title || "");
+    setVal("url", d.url || "");
+    setVal("icon", d.icon || "");
+    setVal("target", d.target || "_self");
+    setVal("visible", d.id ? (d.visible ? 1 : 0) : 1);
+    setVal("sort_order", d.sort_order || 0);
+    var sel = form.querySelector('[name="parent_id"]');
+    if (sel) {
+      var opts = window.CB_MENU_PARENT_OPTS || {};
+      sel.innerHTML = "";
+      Object.keys(opts).forEach(function (k) {
+        if (d.id && parseInt(k, 10) === parseInt(d.id, 10)) return;
+        var o = document.createElement("option");
+        o.value = k; o.textContent = opts[k];
+        if (String(k) === String(parentId)) o.selected = true;
+        sel.appendChild(o);
+      });
+    }
+    if (titleEl) titleEl.textContent = (d.id ? "编辑菜单" : "新增菜单");
+    modal.classList.remove("hide");
+  }
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("[data-menu-modal-close]") || e.target === modal) {
+      if (modal) modal.classList.add("hide");
+      return;
+    }
+    var add = e.target.closest("[data-menu-add]");
+    if (add) { e.preventDefault(); fill(0, null); return; }
+    var addChild = e.target.closest("[data-menu-add-parent]");
+    if (addChild) { e.preventDefault(); fill(parseInt(addChild.getAttribute("data-menu-add-parent"), 10) || 0, null); return; }
+    var edit = e.target.closest('a[href*="edit="]');
+    if (edit) {
+      e.preventDefault();
+      var m = String(edit.getAttribute("href") || "").match(/edit=(\d+)/);
+      var id = m ? parseInt(m[1], 10) : 0;
+      var row = (window.CB_MENU_MAP || {})[id] || {};
+      fill(row.parent_id || 0, row);
+    }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && modal && !modal.classList.contains("hide")) modal.classList.add("hide");
+  });
+  // 直接以 ?edit= 打开时自动弹窗
+  var initialId = __INITIAL_EDIT_ID__;
+  if (initialId > 0 && form) {
+    var row = (window.CB_MENU_MAP || {})[initialId] || {};
+    fill(row.parent_id || 0, row);
+  }
+})();
+</script>
+JS;
+        $menuModalJs = str_replace('__INITIAL_EDIT_ID__', (string)$initialEditId, $menuModalJs);
+        $html .= $menuModalJs;
         $html .= '<script>
         (function () {
           var dragId = 0;
@@ -626,6 +765,9 @@ class SettingController extends BaseAdmin
         ];
         if ($data['title'] === '') {
             $this->back('菜单名称不能为空', 'error');
+        }
+        if (is_admin_menu_url($data['url'])) {
+            $this->back('管理后台入口已固定在头像下拉菜单中，无需也不可添加为导航菜单', 'error');
         }
         if ($id > 0) {
             Database::update('menus', $data, 'id = ?', ['i' => $id]);
@@ -952,6 +1094,7 @@ class SettingController extends BaseAdmin
             'checkin' => '每日签到',
             'calendar' => '日历',
             'newest_users' => '最新会员',
+            'rank' => '用户排行榜 TOP5',
             'newest_threads' => '最新帖子',
             'tags' => '热门标签',
             'links' => '友情链接',

@@ -85,13 +85,14 @@ abstract class BaseAdmin
             'label' => '用户管理', 'icon' => '👥', 'icon_key' => 'user',
             'items' => [
                 ['label' => '用户列表', 'url' => 'users', 'key' => 'users'],
+                ['label' => '排行榜', 'url' => 'leaderboard', 'key' => 'leaderboard'],
                 ['label' => '用户组', 'url' => 'groups', 'key' => 'groups'],
                 ['label' => '认证管理', 'url' => 'certs', 'key' => 'certs'],
                 ['label' => '等级管理', 'url' => 'levels', 'key' => 'levels'],
                 ['label' => '勋章管理', 'url' => 'medals', 'key' => 'medals'],
                 ['label' => '签到记录', 'url' => 'checkins', 'key' => 'checkins'],
                 ['label' => '货币管理', 'url' => 'currency', 'key' => 'currency'],
-                ['label' => '聊天管理', 'url' => 'messages', 'key' => 'messages'],
+                ['label' => '聊天管理', 'url' => 'chat-manage', 'key' => 'chat_manage'],
                 ['label' => '小黑屋', 'url' => 'bans', 'key' => 'bans'],
             ],
         ],
@@ -123,7 +124,19 @@ abstract class BaseAdmin
         'shop' => [
             'label' => '商城', 'icon' => '🛒', 'icon_key' => 'shop',
             'items' => [
+                ['label' => '商城概览', 'url' => 'shop-dashboard', 'key' => 'shop_dashboard'],
                 ['label' => '商品管理', 'url' => 'shops', 'key' => 'shops'],
+                ['label' => '商品分类', 'url' => 'shop-categories', 'key' => 'shop_categories'],
+                ['label' => '订单管理', 'url' => 'shop-orders', 'key' => 'shop_orders'],
+                ['label' => '退款售后', 'url' => 'shop-refunds', 'key' => 'shop_refunds'],
+                ['label' => '投诉与介入', 'url' => 'shop-complaints', 'key' => 'shop_complaints'],
+                ['label' => '在线客服', 'url' => 'shop-im', 'key' => 'shop_im'],
+                ['label' => '优惠券', 'url' => 'shop-coupons', 'key' => 'shop_coupons'],
+                ['label' => '商品评价', 'url' => 'shop-reviews', 'key' => 'shop_reviews'],
+                ['label' => '商家管理', 'url' => 'shop-merchants', 'key' => 'shop_merchants'],
+                ['label' => '商家提现', 'url' => 'shop-withdraws', 'key' => 'shop_withdraws'],
+                ['label' => '运费模板', 'url' => 'shop-templates', 'key' => 'shop_templates'],
+                ['label' => '商城设置', 'url' => 'shop-settings', 'key' => 'shop_settings'],
             ],
         ],
         'ext' => [
@@ -212,14 +225,16 @@ abstract class BaseAdmin
             'forbidden_words' => '违禁词 敏感词 屏蔽 词库 过滤',
             'chat_groups' => '群聊 聊天室 群组 group chat',
             'wiki' => 'wiki 维基 词条 百科',
-            'friend_links' => '友情链接 友链 friend links',
+            'friend_links' => '友情链接 友链 申请 审核 friend links',
             'blog' => '博客 文章 blog',
             'users' => '会员 成员 user 会员列表',
+            'leaderboard' => '排行榜 榜单 用户活跃 发帖榜 人气榜 签到榜 财富榜 rank leaderboard',
             'groups' => '用户组 组 权限组',
             'certs' => '认证 大v 身份',
             'levels' => '等级 经验 level',
             'checkins' => '签到 打卡 日历',
             'currency' => '货币 金币 积分 奖励 钱 money',
+            'chat_manage' => '私信 聊天 消息 群聊 审查 内容审核 pm chat group message',
             'messages' => '私信 聊天 消息 pm chat',
             'bans' => '小黑屋 封禁 禁言 ban',
             'settings' => '站点 网站 名称 标题 logo favicon 备案 seo 访问模式 语言 description',
@@ -236,6 +251,18 @@ abstract class BaseAdmin
             'global' => '全局控制 外观 颜色 页脚 footer global',
             'circles' => '圈子 circle 群组',
             'shops' => '商城 商品 shop',
+            'shop_dashboard' => '商城 概览 统计 数据 看板 经营 dashboard',
+            'shop_categories' => '商城 商品分类 分类 shop category',
+            'shop_orders' => '商城 订单 订单管理 发货 退款 shop order',
+            'shop_refunds' => '商城 退款 售后 仲裁 退货 refund',
+            'shop_complaints' => '商城 投诉 纠纷 平台介入 欺诈 举报 商家 客服 complaint',
+            'shop_im' => '商城 在线客服 IM 聊天 会话 消息 买卖 咨询 未读 chat message service',
+            'shop_coupons' => '商城 优惠券 满减 折扣 coupon',
+            'shop_reviews' => '商城 评价 评论 评分 review',
+            'shop_merchants' => '商城 商家 店铺 入驻 审核 merchant shop',
+            'shop_withdraws' => '商城 商家 提现 打款 withdraw',
+            'shop_templates' => '商城 运费模板 运费 配送 shipping',
+            'shop_settings' => '商城 设置 审核 支付 易支付 佣金 超时 新人券 物流 shop settings',
             'list_tabs' => '筛选 列表 标签栏 tabs 分类',
             'mail' => '邮箱 smtp 邮件 email 发件 信箱',
             'notifications' => '通知 广播 公告 notice',
@@ -322,6 +349,7 @@ abstract class BaseAdmin
             'admin_user' => Auth::user(),
             'pending_reports' => (int)\App\Models\Report::pending(),
             'pending_threads' => (int)Database::value('SELECT COUNT(*) FROM ' . Database::table('threads') . ' WHERE status = 0', [], 0),
+            'shop_im_unread' => (int)\App\Models\ShopIm::serviceUnread(),
         ]));
     }
 
@@ -356,6 +384,37 @@ abstract class BaseAdmin
     protected function log(string $action, string $target = ''): void
     {
         \App\Core\Logger::admin($action, $target);
+    }
+
+    /**
+     * 日志里的用户标识：优先昵称，其次用户名，最后才退化成 ID。
+     *
+     * 直接用「用户 1」写日志时，事后回看根本不知道是谁 —— 一个 ID 什么也说明不了。
+     * 统一走这里，日志里永远是可读的名字：洛星辰（@luoxingchen）
+     *
+     * @param int|array|null $user 用户 ID，或已查出的用户行
+     */
+    protected function logUser($user): string
+    {
+        if ($user === null) {
+            return '已注销用户';
+        }
+        $row = is_array($user) ? $user : \App\Models\User::find((int)$user);
+        if (!$row) {
+            return '已删除用户#' . (is_array($user) ? (int)($user['id'] ?? 0) : (int)$user);
+        }
+        $id = (int)($row['id'] ?? 0);
+        $nickname = trim((string)($row['nickname'] ?? ''));
+        $username = trim((string)($row['username'] ?? ''));
+        $name = $nickname !== '' ? $nickname : $username;
+        if ($name === '') {
+            return '用户#' . $id;
+        }
+        // 昵称和用户名不同时两个都带上，避免同名不同人时认错
+        if ($nickname !== '' && $username !== '' && $nickname !== $username) {
+            return $name . '（@' . $username . '）';
+        }
+        return $name;
     }
 
     protected function page(int $default = 20): int
@@ -394,7 +453,11 @@ abstract class BaseAdmin
     {
         $query = array_filter($query, static fn($v) => $v !== '' && $v !== null);
         $url = admin_url($path);
-        return $query ? $url . '?' . http_build_query($query) : $url;
+        if (!$query) {
+            return $url;
+        }
+        // admin_url 已带 ?r=...，追加筛选参数必须用 &，否则会把 r 参数拼坏
+        return $url . (str_contains($url, '?') ? '&' : '?') . http_build_query($query);
     }
 
     /**

@@ -39,7 +39,7 @@
              required minlength="6" autocomplete="new-password">
     </div>
 
-    <?php if ((int)config('register_captcha', 1)): ?>
+    <?php if (\App\Core\Security::captchaEnabled('register')): ?>
       <div class="Form-group">
         <div class="fl-captcha">
           <input class="FormControl" id="captcha" name="captcha" type="text"

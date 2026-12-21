@@ -81,7 +81,20 @@ class Request
 
     public static function file(string $key): ?array
     {
-        return $_FILES[$key] ?? null;
+        $file = $_FILES[$key] ?? null;
+        if (!$file || !isset($file['name'], $file['error'])) {
+            return null;
+        }
+        // 多文件字段（name="xxx[]"）原样返回，由调用方自行遍历
+        if (is_array($file['error'])) {
+            return $file;
+        }
+        // 浏览器表单即使未选择文件也会提交该字段（error=UPLOAD_ERR_NO_FILE），
+        // 必须视为“没有文件”，否则可选上传项会误触发“没有文件被上传”错误
+        if ((int)$file['error'] === UPLOAD_ERR_NO_FILE || (string)$file['name'] === '') {
+            return null;
+        }
+        return $file;
     }
 
     public static function old(string $key, $default = '')

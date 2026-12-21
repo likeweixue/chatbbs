@@ -6,7 +6,7 @@
       <?php foreach ($says as $s): ?>
         <div style="padding:8px 0;border-bottom:1px dashed var(--color-border)">
           <a href="<?= h(url('user/' . $s['user_id'])) ?>" style="color:var(--color-primary)"><?= h($s['nickname'] ?? $s['username']) ?></a><?= L('：') ?>
-          <span class="text-sm"><?= h(str_cut($s['content'], 80)) ?></span>
+          <span class="text-sm"><?= emoji_in_content(h(str_cut($s['content'], 80))) ?></span>
           <span class="text-xs text-muted"><?= h(time_ago($s['created_at'])) ?></span>
         </div>
       <?php endforeach; ?>
@@ -57,7 +57,7 @@
       </a>
     </div>
   </div>
-  <?= \App\Core\View::partial('partials/thread_list', ['threads' => $threads, 'marks' => $marks, 'boxed' => false]) ?>
+  <?= \App\Core\View::partial('partials/thread_list', ['threads' => $threads, 'marks' => $marks, 'boxed' => false, 'live' => true]) ?>
 </div>
 
 <?= $pager ?? '' ?>

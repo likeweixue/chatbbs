@@ -25,7 +25,7 @@ class AdminAuthController extends BaseAdmin
         return View::renderFile(CB_ROOT . '/admin/templates/login.php', [
             'errors' => $errors,
             'account' => $account,
-            'captcha' => (int)Settings::get('admin_captcha', '0') === 1,
+            'captcha' => Security::captchaEnabled('admin'),
             'back' => (string)Request::input('back', ''),
         ]);
     }
@@ -55,7 +55,7 @@ class AdminAuthController extends BaseAdmin
             $errors[] = '尝试次数过多，请 15 分钟后再试';
         }
 
-        if (!$errors && (int)Settings::get('admin_captcha', '0') === 1) {
+        if (!$errors && Security::captchaEnabled('admin')) {
             if (!Security::checkCaptcha($captcha, 'admin')) {
                 $errors[] = '验证码错误或已过期';
             }

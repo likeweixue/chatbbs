@@ -194,6 +194,8 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__threads` (
   `title_bold` tinyint(1) NOT NULL DEFAULT 0,
   `mark_id` int NOT NULL DEFAULT 0,
   `status` tinyint(1) NOT NULL DEFAULT 1 COMMENT '0待审核 1正常 2回收站',
+  `deleted_by` int unsigned NOT NULL DEFAULT 0 COMMENT '删除操作者 ID（软删除）',
+  `deleted_at` datetime DEFAULT NULL COMMENT '移入回收站时间',
   `is_top` tinyint(1) NOT NULL DEFAULT 0,
   `top_scope` tinyint(1) NOT NULL DEFAULT 0 COMMENT '0本版 1全局',
   `topped_at` datetime DEFAULT NULL,
@@ -242,8 +244,12 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__posts` (
   `floor` int NOT NULL DEFAULT 1,
   `is_first` tinyint(1) NOT NULL DEFAULT 0,
   `reply_to` int NOT NULL DEFAULT 0,
+  `reply_root` int NOT NULL DEFAULT 0 COMMENT '楼中楼所属主楼层 ID',
+  `reply_to_name` varchar(80) NOT NULL DEFAULT '' COMMENT '被回复者昵称快照',
   `reply_to_user` varchar(50) NOT NULL DEFAULT '',
-  `status` tinyint(1) NOT NULL DEFAULT 1,
+  `status` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1正常 0隐藏 2回收站（作者自删）',
+  `deleted_by` int unsigned NOT NULL DEFAULT 0 COMMENT '删除操作者 ID（软删除）',
+  `deleted_at` datetime DEFAULT NULL COMMENT '移入回收站时间',
   `likes` int NOT NULL DEFAULT 0,
   `anonymous` tinyint(1) NOT NULL DEFAULT 0,
   `ip` varchar(45) NOT NULL DEFAULT '',
@@ -301,6 +307,7 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__tags` (
   `threads` int NOT NULL DEFAULT 0,
   `hot` int NOT NULL DEFAULT 0,
   `status` tinyint(1) NOT NULL DEFAULT 1 COMMENT '0待审 1通过',
+  `admin_only` tinyint(1) NOT NULL DEFAULT 0 COMMENT '仅管理员可用：1 是 / 0 否',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_name` (`name`)
@@ -350,7 +357,9 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__says` (
   `images` text,
   `likes` int NOT NULL DEFAULT 0,
   `comments` int NOT NULL DEFAULT 0,
-  `status` tinyint(1) NOT NULL DEFAULT 1,
+  `status` tinyint(1) NOT NULL DEFAULT 1 COMMENT '0待审核 1正常 2回收站',
+  `deleted_by` int unsigned NOT NULL DEFAULT 0 COMMENT '删除操作者 ID（软删除）',
+  `deleted_at` datetime DEFAULT NULL COMMENT '移入回收站时间',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_user` (`user_id`),
@@ -380,6 +389,8 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__private_messages` (
   `is_read` tinyint(1) NOT NULL DEFAULT 0,
   `from_deleted` tinyint(1) NOT NULL DEFAULT 0,
   `to_deleted` tinyint(1) NOT NULL DEFAULT 0,
+  `recalled_at` datetime DEFAULT NULL,
+  `deleted` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_from` (`from_id`),
@@ -417,6 +428,7 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__medals` (
   `description` varchar(255) NOT NULL DEFAULT '',
   `sort_order` int NOT NULL DEFAULT 0,
   `visible` tinyint(1) NOT NULL DEFAULT 1,
+  `is_default` tinyint(1) NOT NULL DEFAULT 0 COMMENT '1=系统默认勋章',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -781,6 +793,8 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__chat_group_messages` (
   `group_id` int unsigned NOT NULL DEFAULT 0,
   `user_id` int unsigned NOT NULL DEFAULT 0,
   `content` text,
+  `recalled_at` datetime DEFAULT NULL,
+  `deleted` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_group` (`group_id`, `id`)
@@ -800,6 +814,8 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__circles` (
   `owner_id` int unsigned NOT NULL DEFAULT 0,
   `member_count` int unsigned NOT NULL DEFAULT 0,
   `is_open` tinyint(1) NOT NULL DEFAULT 1,
+  `notice` varchar(500) NOT NULL DEFAULT '' COMMENT '圈子公告',
+  `rules` text COMMENT '入圈须知 / 圈规',
   `status` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -818,6 +834,20 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__circle_members` (
   KEY `idx_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+CREATE TABLE IF NOT EXISTS `__PREFIX__circle_requests` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `circle_id` int unsigned NOT NULL DEFAULT 0,
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `note` varchar(200) NOT NULL DEFAULT '',
+  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT '0待处理 1已通过 2已拒绝',
+  `handled_by` int unsigned NOT NULL DEFAULT 0,
+  `handled_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_circle_user` (`circle_id`,`user_id`),
+  KEY `idx_circle_status` (`circle_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
 -- ----------------------------
 -- 商城商品
 -- ----------------------------
@@ -830,11 +860,378 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__shop_items` (
   `price` decimal(10,2) NOT NULL DEFAULT 0.00,
   `stock` int NOT NULL DEFAULT 0,
   `image` varchar(500) NOT NULL DEFAULT '',
+  `images` text,
+  `content` mediumtext,
+  `content_text` text,
+  `category_id` int unsigned NOT NULL DEFAULT 0,
+  `shop_id` int unsigned NOT NULL DEFAULT 0,
+  `sales` int unsigned NOT NULL DEFAULT 0,
+  `views` int unsigned NOT NULL DEFAULT 0,
+  `audit_status` tinyint(1) NOT NULL DEFAULT 1,
+  `reject_reason` varchar(255) NOT NULL DEFAULT '',
+  `shipping_template_id` int unsigned NOT NULL DEFAULT 0,
+  `shipping_fee` decimal(10,2) NOT NULL DEFAULT 0.00,
   `status` tinyint(1) NOT NULL DEFAULT 1,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_status` (`status`,`id`),
+  KEY `idx_status` (`status`,`audit_status`,`id`),
+  KEY `idx_user` (`user_id`),
+  KEY `idx_category` (`category_id`),
+  KEY `idx_shop` (`shop_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- ----------------------------
+-- 商城：分类 / 商家 / SKU / 运费模板 / 购物车 / 地址 / 订单 / 支付 / 优惠券 / 收藏 / 评价 / 售后 / 提现
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_categories` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `name` varchar(80) NOT NULL DEFAULT '',
+  `slug` varchar(80) NOT NULL DEFAULT '',
+  `icon` varchar(255) NOT NULL DEFAULT '',
+  `sort_order` int NOT NULL DEFAULT 0,
+  `visible` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_slug` (`slug`),
+  KEY `idx_visible` (`visible`,`sort_order`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_shops` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `username` varchar(80) NOT NULL DEFAULT '',
+  `name` varchar(100) NOT NULL DEFAULT '',
+  `logo` varchar(500) NOT NULL DEFAULT '',
+  `description` varchar(500) NOT NULL DEFAULT '',
+  `contact` varchar(120) NOT NULL DEFAULT '',
+  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT '0待审核 1正常 2禁用',
+  `reject_reason` varchar(255) NOT NULL DEFAULT '',
+  `commission_rate` decimal(5,2) NOT NULL DEFAULT -1.00,
+  `balance` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `total_sales` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`),
+  KEY `idx_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_item_skus` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `item_id` int unsigned NOT NULL DEFAULT 0,
+  `name` varchar(120) NOT NULL DEFAULT '',
+  `price` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `stock` int NOT NULL DEFAULT 0,
+  `image` varchar(500) NOT NULL DEFAULT '',
+  `sales` int unsigned NOT NULL DEFAULT 0,
+  `sort_order` int NOT NULL DEFAULT 0,
+  `status` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_item` (`item_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_shipping_templates` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_id` int unsigned NOT NULL DEFAULT 0,
+  `name` varchar(60) NOT NULL DEFAULT '',
+  `base_fee` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `free_threshold` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `regions` text,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_shop` (`shop_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_carts` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `item_id` int unsigned NOT NULL DEFAULT 0,
+  `sku_id` int unsigned NOT NULL DEFAULT 0,
+  `quantity` int unsigned NOT NULL DEFAULT 1,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_sku` (`user_id`,`item_id`,`sku_id`),
   KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_addresses` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `name` varchar(60) NOT NULL DEFAULT '',
+  `phone` varchar(30) NOT NULL DEFAULT '',
+  `province` varchar(40) NOT NULL DEFAULT '',
+  `city` varchar(40) NOT NULL DEFAULT '',
+  `district` varchar(40) NOT NULL DEFAULT '',
+  `address` varchar(255) NOT NULL DEFAULT '',
+  `zip` varchar(20) NOT NULL DEFAULT '',
+  `is_default` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_orders` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `order_no` varchar(40) NOT NULL DEFAULT '',
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `shop_id` int unsigned NOT NULL DEFAULT 0,
+  `seller_id` int unsigned NOT NULL DEFAULT 0,
+  `status` varchar(20) NOT NULL DEFAULT 'pending',
+  `goods_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `shipping_fee` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `discount_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `pay_amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `coupon_id` int unsigned NOT NULL DEFAULT 0,
+  `coupon_claim_id` int unsigned NOT NULL DEFAULT 0,
+  `payment_method` varchar(20) NOT NULL DEFAULT '',
+  `pay_trade_no` varchar(80) NOT NULL DEFAULT '',
+  `contact_name` varchar(60) NOT NULL DEFAULT '',
+  `contact_phone` varchar(30) NOT NULL DEFAULT '',
+  `address_text` varchar(500) NOT NULL DEFAULT '',
+  `address_json` text,
+  `remark` varchar(255) NOT NULL DEFAULT '',
+  `tracking_company` varchar(60) NOT NULL DEFAULT '',
+  `tracking_no` varchar(80) NOT NULL DEFAULT '',
+  `paid_at` datetime DEFAULT NULL,
+  `shipped_at` datetime DEFAULT NULL,
+  `completed_at` datetime DEFAULT NULL,
+  `cancelled_at` datetime DEFAULT NULL,
+  `expire_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_order_no` (`order_no`),
+  KEY `idx_user` (`user_id`,`id`),
+  KEY `idx_shop` (`shop_id`,`id`),
+  KEY `idx_status` (`status`,`id`),
+  KEY `idx_expire` (`status`,`expire_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_order_items` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `order_id` int unsigned NOT NULL DEFAULT 0,
+  `item_id` int unsigned NOT NULL DEFAULT 0,
+  `sku_id` int unsigned NOT NULL DEFAULT 0,
+  `title` varchar(150) NOT NULL DEFAULT '',
+  `sku_name` varchar(120) NOT NULL DEFAULT '',
+  `image` varchar(500) NOT NULL DEFAULT '',
+  `price` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `quantity` int unsigned NOT NULL DEFAULT 1,
+  `subtotal` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `reviewed` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_order` (`order_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_order_logs` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `order_id` int unsigned NOT NULL DEFAULT 0,
+  `action` varchar(30) NOT NULL DEFAULT '',
+  `note` varchar(255) NOT NULL DEFAULT '',
+  `operator_id` int unsigned NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_order` (`order_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_payments` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `order_id` int unsigned NOT NULL DEFAULT 0,
+  `trade_no` varchar(64) NOT NULL DEFAULT '',
+  `gateway` varchar(20) NOT NULL DEFAULT '',
+  `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `status` tinyint(1) NOT NULL DEFAULT 0,
+  `raw` text,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `paid_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_order` (`order_id`),
+  KEY `idx_trade` (`trade_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_coupons` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_id` int unsigned NOT NULL DEFAULT 0,
+  `title` varchar(100) NOT NULL DEFAULT '',
+  `type` varchar(10) NOT NULL DEFAULT 'fixed',
+  `value` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `min_amount` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `total` int NOT NULL DEFAULT 0,
+  `claimed` int NOT NULL DEFAULT 0,
+  `per_user` int NOT NULL DEFAULT 1,
+  `start_at` datetime DEFAULT NULL,
+  `end_at` datetime DEFAULT NULL,
+  `status` tinyint(1) NOT NULL DEFAULT 1,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_status` (`status`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_coupon_claims` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `coupon_id` int unsigned NOT NULL DEFAULT 0,
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `status` tinyint(1) NOT NULL DEFAULT 0,
+  `order_id` int unsigned NOT NULL DEFAULT 0,
+  `used_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`,`status`),
+  KEY `idx_coupon` (`coupon_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_favorites` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `item_id` int unsigned NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_item` (`user_id`,`item_id`),
+  KEY `idx_item` (`item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_reviews` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `order_id` int unsigned NOT NULL DEFAULT 0,
+  `order_item_id` int unsigned NOT NULL DEFAULT 0,
+  `item_id` int unsigned NOT NULL DEFAULT 0,
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `username` varchar(80) NOT NULL DEFAULT '',
+  `rating` tinyint(1) NOT NULL DEFAULT 5,
+  `content` varchar(500) NOT NULL DEFAULT '',
+  `images` text,
+  `anonymous` tinyint(1) NOT NULL DEFAULT 0,
+  `status` tinyint(1) NOT NULL DEFAULT 1,
+  `reply` varchar(500) NOT NULL DEFAULT '',
+  `reply_at` datetime DEFAULT NULL,
+  `append_content` varchar(500) NOT NULL DEFAULT '',
+  `append_images` text,
+  `append_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_order_item` (`order_item_id`),
+  KEY `idx_item` (`item_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_refunds` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `order_id` int unsigned NOT NULL DEFAULT 0,
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `shop_id` int unsigned NOT NULL DEFAULT 0,
+  `type` varchar(10) NOT NULL DEFAULT 'refund',
+  `reason` varchar(100) NOT NULL DEFAULT '',
+  `description` varchar(500) NOT NULL DEFAULT '',
+  `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `status` tinyint(1) NOT NULL DEFAULT 0,
+  `order_status_before` varchar(20) NOT NULL DEFAULT '',
+  `seller_note` varchar(255) NOT NULL DEFAULT '',
+  `handled_by` int unsigned NOT NULL DEFAULT 0,
+  `handled_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_order` (`order_id`),
+  KEY `idx_status` (`status`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_withdraws` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_id` int unsigned NOT NULL DEFAULT 0,
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `account_type` varchar(20) NOT NULL DEFAULT 'alipay',
+  `account` varchar(120) NOT NULL DEFAULT '',
+  `account_name` varchar(80) NOT NULL DEFAULT '',
+  `status` tinyint(1) NOT NULL DEFAULT 0,
+  `note` varchar(255) NOT NULL DEFAULT '',
+  `handled_by` int unsigned NOT NULL DEFAULT 0,
+  `handled_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_shop` (`shop_id`),
+  KEY `idx_status` (`status`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_balance_logs` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `shop_id` int unsigned NOT NULL DEFAULT 0,
+  `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `balance` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `type` varchar(20) NOT NULL DEFAULT 'other',
+  `note` varchar(255) NOT NULL DEFAULT '',
+  `related_id` int unsigned NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_shop` (`shop_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_complaints` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int unsigned NOT NULL DEFAULT 0,
+  `shop_id` int unsigned NOT NULL DEFAULT 0,
+  `seller_id` int unsigned NOT NULL DEFAULT 0,
+  `order_id` int unsigned NOT NULL DEFAULT 0,
+  `item_id` int unsigned NOT NULL DEFAULT 0,
+  `type` varchar(20) NOT NULL DEFAULT 'other' COMMENT 'fraud 欺诈 / refund 退款纠纷 / quality 商品问题 / service 服务态度 / other 其他',
+  `title` varchar(120) NOT NULL DEFAULT '',
+  `content` text,
+  `evidence` text,
+  `contact` varchar(120) NOT NULL DEFAULT '',
+  `status` tinyint(1) NOT NULL DEFAULT 0 COMMENT '0待处理 1处理中 2已处理 3已驳回',
+  `reply` text,
+  `handled_by` int unsigned NOT NULL DEFAULT 0,
+  `handled_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_user` (`user_id`,`id`),
+  KEY `idx_shop` (`shop_id`,`id`),
+  KEY `idx_order` (`order_id`),
+  KEY `idx_status` (`status`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- ----------------------------
+-- 商城在线消息：会话（买卖咨询 / 平台客服）
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_conversations` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `type` varchar(16) NOT NULL DEFAULT 'item' COMMENT 'item 买卖咨询 / service 平台客服',
+  `user_id` int unsigned NOT NULL DEFAULT 0 COMMENT '买家 / 咨询用户',
+  `target_id` int unsigned NOT NULL DEFAULT 0 COMMENT '卖家；平台客服为 0',
+  `shop_id` int unsigned NOT NULL DEFAULT 0,
+  `item_id` int unsigned NOT NULL DEFAULT 0,
+  `order_id` int unsigned NOT NULL DEFAULT 0,
+  `last_message_id` int unsigned NOT NULL DEFAULT 0,
+  `last_message` varchar(500) NOT NULL DEFAULT '',
+  `last_sender_id` int unsigned NOT NULL DEFAULT 0,
+  `last_at` datetime DEFAULT NULL,
+  `user_unread` int unsigned NOT NULL DEFAULT 0,
+  `target_unread` int unsigned NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_pair` (`type`,`user_id`,`target_id`,`shop_id`),
+  KEY `idx_user` (`user_id`,`last_at`),
+  KEY `idx_target` (`target_id`,`last_at`),
+  KEY `idx_type` (`type`,`last_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+-- ----------------------------
+-- 商城在线消息：消息明细
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS `__PREFIX__shop_messages` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `conversation_id` int unsigned NOT NULL DEFAULT 0,
+  `sender_id` int unsigned NOT NULL DEFAULT 0,
+  `receiver_id` int unsigned NOT NULL DEFAULT 0,
+  `sender_role` varchar(16) NOT NULL DEFAULT 'user' COMMENT 'user 买家 / seller 卖家 / admin 平台客服 / system 系统',
+  `content` text,
+  `is_read` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_conv` (`conversation_id`,`id`),
+  KEY `idx_conv_read` (`conversation_id`,`is_read`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- ----------------------------
@@ -848,6 +1245,8 @@ CREATE TABLE IF NOT EXISTS `__PREFIX__blog_posts` (
   `slug` varchar(200) NOT NULL DEFAULT '',
   `content` mediumtext,
   `content_text` text,
+  `content_md` mediumtext,
+  `content_format` varchar(16) NOT NULL DEFAULT 'rich',
   `category_id` int unsigned NOT NULL DEFAULT 0,
   `tags` varchar(255) NOT NULL DEFAULT '',
   `status` tinyint(1) NOT NULL DEFAULT 1,
