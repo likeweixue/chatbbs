@@ -91,10 +91,26 @@ foreach ($menu as $gk => $group) {
                 <?php foreach ($menu as $gk => $group): ?>
                     <?php $isActive = ($gk === $activeGroup); ?>
                     <?php $groupFirst = (string)($group['items'][0]['url'] ?? ''); ?>
-                    <div class="adm-mainmenu__group<?= $isActive ? ' active' : '' ?>">
-                        <a class="adm-mainmenu__btn" href="<?= h(admin_url($groupFirst)) ?>">
+                    <div class="adm-mainmenu__group<?= $isActive ? ' active' : '' ?>" data-menu-group="<?= h($gk) ?>">
+                        <button type="button" class="adm-mainmenu__btn" data-menu-toggle aria-expanded="false" aria-label="<?= h((string)$group['label']) ?> 展开子菜单">
                             <?= h((string)$group['label']) ?>
-                        </a>
+                            <span class="adm-mainmenu__caret" aria-hidden="true">▾</span>
+                        </button>
+                        <div class="adm-submenu">
+                            <?php foreach ($group['items'] as $it): ?>
+                                <?php
+                                $subBadge = 0;
+                                if ($it['key'] === 'reports') { $subBadge = $reports; }
+                                elseif ($it['key'] === 'threads') { $subBadge = $threads; }
+                                elseif ($it['key'] === 'shop_im') { $subBadge = $shopImUnread; }
+                                ?>
+                                <a class="adm-submenu__item<?= $gk === $activeGroup && $it['key'] === $currentKey ? ' active' : '' ?>"
+                                   href="<?= h(admin_url((string)$it['url'])) ?>">
+                                    <span><?= h((string)$it['label']) ?></span>
+                                    <?php if ($subBadge > 0): ?><span class="badge"><?= $subBadge ?></span><?php endif; ?>
+                                </a>
+                            <?php endforeach; ?>
+                        </div>
                     </div>
                 <?php endforeach; ?>
             </nav>
@@ -129,10 +145,6 @@ foreach ($menu as $gk => $group) {
                 <button class="adm-btn sm" type="submit">退出</button>
             </form>
         </header>
-        <button type="button" class="adm-context-sheet-toggle" id="adm-context-sheet-toggle">
-            <span class="adm-context-sheet-toggle__title"><?= h($activeGroupLabel !== '' ? $activeGroupLabel : '管理后台') ?></span>
-            <span class="adm-context-sheet-toggle__hint">展开分组菜单</span>
-        </button>
         <div class="adm-search-backdrop" id="adm-search-backdrop"></div>
         <div class="adm-subbar">
             <div class="adm-crumb">
@@ -141,29 +153,6 @@ foreach ($menu as $gk => $group) {
                 <span>/</span><b><?= h($activeLabel) ?></b>
             </div>
         </div>
-
-        <div class="adm-context-sheet-mask" id="adm-context-sheet-mask"></div>
-        <section class="adm-context-sheet" id="adm-context-sheet" aria-label="分组菜单">
-            <div class="adm-context-sheet__head">
-                <b><?= h($activeGroupLabel !== '' ? $activeGroupLabel : '管理后台') ?></b>
-                <button type="button" class="adm-context-sheet__close" data-adm-context-close aria-label="关闭菜单">×</button>
-            </div>
-            <nav class="adm-context-sheet__nav">
-                <?php foreach (($menu[$activeGroup]['items'] ?? []) as $it): ?>
-                    <?php
-                    $sheetBadge = 0;
-                    if ($it['key'] === 'reports') { $sheetBadge = $reports; }
-                    elseif ($it['key'] === 'threads') { $sheetBadge = $threads; }
-                    elseif ($it['key'] === 'shop_im') { $sheetBadge = $shopImUnread ?? 0; }
-                    ?>
-                    <a class="adm-context-sheet__item<?= $it['key'] === $currentKey ? ' active' : '' ?>"
-                       href="<?= h(admin_url((string)$it['url'])) ?>">
-                        <span><?= h((string)$it['label']) ?></span>
-                        <?php if ($sheetBadge > 0): ?><span class="badge"><?= $sheetBadge ?></span><?php endif; ?>
-                    </a>
-                <?php endforeach; ?>
-            </nav>
-        </section>
 
         <div class="adm-content">
             <?php
@@ -195,6 +184,14 @@ foreach ($menu as $gk => $group) {
       if (b) b.setAttribute('aria-expanded', 'false');
     });
   }
+  function placeFixed(g) {
+    var btn = g.querySelector('[data-menu-toggle]');
+    var sub = g.querySelector('.adm-submenu');
+    if (!btn || !sub || !window.matchMedia('(max-width: 860px)').matches) return;
+    var r = btn.getBoundingClientRect();
+    sub.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 200)) + 'px';
+    sub.style.top = (r.bottom + 6) + 'px';
+  }
   groups.forEach(function (g) {
     var btn = g.querySelector('[data-menu-toggle]');
     if (!btn) return;
@@ -204,35 +201,15 @@ foreach ($menu as $gk => $group) {
       closeAll(g);
       g.classList.toggle('open', open);
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) placeFixed(g);
     });
   });
+  window.addEventListener('resize', function () { groups.forEach(placeFixed); });
   document.addEventListener('click', function (e) {
     if (!e.target.closest('[data-menu-group]')) closeAll(null);
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closeAll(null);
-  });
-})();
-</script>
-<script>
-/* 移动端：顶栏下方的分组菜单入口与底部滑出面板 */
-(function () {
-  var toggle = document.getElementById('adm-context-sheet-toggle');
-  var sheet = document.getElementById('adm-context-sheet');
-  var mask = document.getElementById('adm-context-sheet-mask');
-  if (!toggle || !sheet || !mask) return;
-  function setOpen(on) {
-    sheet.classList.toggle('is-open', on);
-    mask.classList.toggle('is-open', on);
-    document.body.classList.toggle('adm-context-sheet-open', on);
-  }
-  toggle.addEventListener('click', function () { setOpen(!sheet.classList.contains('is-open')); });
-  mask.addEventListener('click', function () { setOpen(false); });
-  sheet.addEventListener('click', function (e) {
-    if (e.target.closest('[data-adm-context-close]') || e.target.closest('a')) setOpen(false);
-  });
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') setOpen(false);
   });
 })();
 </script>
